@@ -19,11 +19,11 @@ repositories {
 
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
-    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
     // GeckoLib 5.5.7 para Minecraft 26.3 / Fabric
-    modImplementation "maven.modrinth:8BmcQJ2H:kSxHvs99"
+    implementation "maven.modrinth:8BmcQJ2H:kSxHvs99"
 }
 
 tasks.withType(JavaCompile).configureEach {
