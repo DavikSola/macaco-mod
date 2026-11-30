@@ -11,12 +11,12 @@ import net.minecraft.world.entity.MobCategory;
 
 public final class MacacoEntities {
 
-    public static final EntityType<MacacoEntity> MACACO = register();
+    public static final EntityType<MacacoEntity> MACACO = createMacaco();
 
     private MacacoEntities() {
     }
 
-    private static EntityType<MacacoEntity> register() {
+    private static EntityType<MacacoEntity> createMacaco() {
         ResourceKey<EntityType<?>> key = ResourceKey.create(
                 Registries.ENTITY_TYPE,
                 Identifier.fromNamespaceAndPath(MacacoMod.MOD_ID, "macaco")
