@@ -12,6 +12,9 @@
   "entrypoints": {
     "main": [
       "com.macacomod.MacacoMod"
+    ],
+    "client": [
+      "com.macacomod.MacacoModClient"
     ]
   },
   "depends": {
