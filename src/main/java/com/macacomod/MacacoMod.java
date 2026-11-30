@@ -10,6 +10,7 @@ public class MacacoMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        MacacoEntities.register();
         LOGGER.info("Macaco Mod carregado!");
     }
 }
