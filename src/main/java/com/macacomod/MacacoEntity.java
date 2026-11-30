@@ -19,7 +19,7 @@ import net.minecraft.world.level.Level;
 public class MacacoEntity extends Animal implements GeoEntity {
 
     private static final RawAnimation IDLE =
-            RawAnimation.begin().thenLoop("animation.macaco.idle");
+            RawAnimation.begin().thenLoop("animation");
 
     private final AnimatableInstanceCache cache = GeckoLibUtil.createInstanceCache(this);
 
