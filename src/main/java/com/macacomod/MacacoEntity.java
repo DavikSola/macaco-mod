@@ -3,6 +3,8 @@ package com.macacomod;
 import com.geckolib.animatable.GeoEntity;
 import com.geckolib.animatable.instance.AnimatableInstanceCache;
 import com.geckolib.animatable.manager.AnimatableManager;
+import com.geckolib.animation.AnimationController;
+import com.geckolib.animation.RawAnimation;
 import com.geckolib.util.GeckoLibUtil;
 
 import net.minecraft.server.level.ServerLevel;
@@ -15,6 +17,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
 public class MacacoEntity extends Animal implements GeoEntity {
+
+    private static final RawAnimation IDLE =
+            RawAnimation.begin().thenLoop("animation.macaco.idle");
 
     private final AnimatableInstanceCache cache = GeckoLibUtil.createInstanceCache(this);
 
@@ -40,7 +45,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
     @Override
     public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
-        // O controlador Idle será conectado quando adicionarmos a animação.
+        controllers.add(new AnimationController<>("macaco_idle", state ->
+                state.setAndContinue(IDLE)
+        ));
     }
 
     @Override
