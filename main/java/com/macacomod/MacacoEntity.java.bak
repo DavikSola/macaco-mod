@@ -1,0 +1,367 @@
+
+package com.macacomod;
+
+
+import net.minecraft.world.phys.Vec3;
+import com.geckolib.animatable.GeoEntity;
+import com.geckolib.animatable.instance.AnimatableInstanceCache;
+import com.geckolib.animatable.manager.AnimatableManager;
+import com.geckolib.animation.AnimationController;
+import com.geckolib.animation.RawAnimation;
+import com.geckolib.util.GeckoLibUtil;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.core.particles.ItemParticleOption;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.AgeableMob;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
+import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
+
+public class MacacoEntity extends Animal implements GeoEntity {
+
+    private static final RawAnimation IDLE =
+            RawAnimation.begin().thenLoop("idle");
+
+    private static final RawAnimation RUN =
+            RawAnimation.begin().thenLoop("run");
+
+    private static final RawAnimation JUMP =
+            RawAnimation.begin().thenPlay("jump");
+
+    private static final RawAnimation SLEEP_START =
+            RawAnimation.begin().thenPlay("sleep_start");
+
+    private static final RawAnimation SLEEP_HOLD =
+            RawAnimation.begin().thenLoop("sleep_hold");
+
+    private static final RawAnimation SLEEP_END =
+            RawAnimation.begin().thenPlay("sleep_end");
+
+    private final AnimatableInstanceCache cache =
+            GeckoLibUtil.createInstanceCache(this);
+
+    private int crumbTimer = 0;
+    private int eatingParticleTicks = 0;
+    private int sleepPhase = 0;
+    private int sleepAnimationTicks = 0;
+    private int soundTimer = 200;
+
+    private static final int SLEEP_ANIMATION_TICKS = 36;
+
+    public MacacoEntity(
+            EntityType<? extends Animal> entityType,
+            Level level
+    ) {
+        super(entityType, level);
+    }
+
+    @Override
+    protected void registerGoals() {
+        this.goalSelector.addGoal(0, new FloatGoal(this));
+
+        this.goalSelector.addGoal(
+                1,
+                new WaterAvoidingRandomStrollGoal(this, 1.4)
+        );
+    }
+
+    public static AttributeSupplier.Builder createAttributes() {
+        return Animal.createAnimalAttributes()
+                .add(Attributes.MAX_HEALTH, 20.0)
+                .add(Attributes.MOVEMENT_SPEED, 0.38);
+    }
+@Override
+    public boolean causeFallDamage(
+            double fallDistance,
+            float multiplier,
+            DamageSource source
+    ) {
+        return false;
+    }
+
+    private boolean isNightTime() {
+        return this.level().isDarkOutside();
+    }
+
+    private void updateSleep() {
+        boolean night = isNightTime();
+
+        if (night) {
+            if (sleepPhase == 0 || sleepPhase == 3) {
+                sleepPhase = 1;
+                sleepAnimationTicks = 0;
+            }
+        } else {
+            if (sleepPhase == 1 || sleepPhase == 2) {
+                sleepPhase = 3;
+                sleepAnimationTicks = 0;
+            }
+        }
+
+        if (sleepPhase == 1 || sleepPhase == 3) {
+            sleepAnimationTicks++;
+
+            if (sleepAnimationTicks >= SLEEP_ANIMATION_TICKS) {
+                if (sleepPhase == 1) {
+                    sleepPhase = 2;
+                } else {
+                    sleepPhase = 0;
+                }
+
+                sleepAnimationTicks = 0;
+            }
+        }
+
+        boolean sleepingOrWaking = sleepPhase != 0;
+
+        // MantÃ©m a gravidade sempre ativada.
+        this.setNoGravity(false);
+
+        // Desativa a IA durante o sono.
+        this.setNoAi(sleepingOrWaking);
+
+        if (sleepingOrWaking) {
+            // Impede que o macaco caminhe sozinho.
+            this.getNavigation().stop();
+        }
+    }
+
+    private void updateMonkeySound() {
+        if (this.level().isClientSide()) {
+            return;
+        }
+
+        if (sleepPhase != 0) {
+            return;
+        }
+
+        if (soundTimer > 0) {
+            soundTimer--;
+            return;
+        }
+
+        this.level().playSound(
+                null,
+                this.getX(),
+                this.getY(),
+                this.getZ(),
+                SoundEvent.createVariableRangeEvent(
+                        Identifier.fromNamespaceAndPath(
+                                "macaco-mod",
+                                "macaco_grunt"
+                        )
+                ),
+                net.minecraft.sounds.SoundSource.NEUTRAL,
+                1.0F,
+                0.9F + this.random.nextFloat() * 0.2F
+        );
+
+        soundTimer = 200 + this.random.nextInt(401);
+    }
+    private Vec3 getAdjacentLogDirection() {
+        if (sleepPhase != 0) return null;
+        double[][] directions = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (double[] direction : directions) {
+            for (int height = 0; height <= 2; height++) {
+                BlockPos pos = BlockPos.containing(
+                    this.getX() + direction[0] * 0.55,
+                    this.getY() + 0.5 + height * 0.8,
+                    this.getZ() + direction[1] * 0.55
+                );
+                if (this.level().getBlockState(pos).is(BlockTags.LOGS)) {
+                    return new Vec3(direction[0], 0, direction[1]);
+                }
+            }
+        }
+        return null;
+    }
+
+    @Override
+    public boolean onClimbable() {
+        return super.onClimbable() || (this.horizontalCollision && getAdjacentLogDirection() != null);
+    }
+    @Override
+    public void travel(Vec3 travelVector) {
+        if (sleepPhase != 0) {
+            super.travel(travelVector);
+            return;
+        }
+
+        if (this.horizontalCollision && getAdjacentLogDirection() != null) {
+            Vec3 movement = this.getDeltaMovement();
+
+            this.setDeltaMovement(
+                    movement.x,
+                    0.22,
+                    movement.z
+            );
+        }
+
+        super.travel(travelVector);
+    }
+    @Override
+    public InteractionResult mobInteract(
+            Player player,
+            InteractionHand hand
+    ) {
+        if (sleepPhase != 0) {
+            return InteractionResult.FAIL;
+        }
+
+        ItemStack stack = player.getItemInHand(hand);
+
+        if (stack.is(Items.COCOA_BEANS)
+                && eatingParticleTicks <= 0) {
+
+            eatingParticleTicks = 10;
+            crumbTimer = 0;
+
+            if (!this.level().isClientSide()) {
+                if (!player.getAbilities().instabuild) {
+                    stack.shrink(1);
+                }
+            }
+
+            return InteractionResult.SUCCESS;
+        }
+
+        return super.mobInteract(player, hand);
+    }
+
+    @Override
+    public void tick() {
+        this.setNoGravity(false);
+        super.tick();
+
+        updateSleep();
+        Vec3 logDirection = getAdjacentLogDirection();
+        if (logDirection != null) {
+            float yaw = (float)(Math.atan2(-logDirection.x, logDirection.z) * 180.0 / Math.PI);
+            this.setYRot(yaw);
+        }
+        updateMonkeySound();
+
+        if (eatingParticleTicks <= 0) {
+            return;
+        }
+
+        eatingParticleTicks--;
+
+        if (!this.level().isClientSide()) {
+            return;
+        }
+
+        crumbTimer++;
+
+        if (crumbTimer % 4 == 0) {
+            ItemParticleOption particle =
+                    new ItemParticleOption(
+                            ParticleTypes.ITEM,
+                            Items.COCOA_BEANS
+                    );
+
+            double yaw = this.getYRot() * Math.PI / 180.0;
+
+            double forwardX = -Math.sin(yaw);
+            double forwardZ = Math.cos(yaw);
+
+            double rightX = Math.cos(yaw);
+            double rightZ = Math.sin(yaw);
+
+            double particleX =
+                    this.getX() + forwardX * 0.55 + rightX * 0.25;
+
+            double particleZ =
+                    this.getZ() + forwardZ * 0.55 + rightZ * 0.25;
+
+            double particleY =
+                    this.getY() + this.getBbHeight() * 0.68;
+
+            this.level().addParticle(
+                    particle,
+                    particleX,
+                    particleY,
+                    particleZ,
+                    forwardX * 0.08 + rightX * 0.04,
+                    0.06,
+                    forwardZ * 0.08 + rightZ * 0.04
+            );
+        }
+    }
+
+    @Override
+    public boolean isFood(ItemStack stack) {
+        return false;
+    }
+
+    @Override
+    public AgeableMob getBreedOffspring(
+            ServerLevel level,
+            AgeableMob otherParent
+    ) {
+        return null;
+    }
+
+    @Override
+    public void registerControllers(
+            AnimatableManager.ControllerRegistrar controllers
+    ) {
+        controllers.add(
+                new AnimationController<>("macaco_controller", state -> {
+
+                    if (sleepPhase == 1) {
+                        return state.setAndContinue(SLEEP_START);
+                    }
+
+                    if (sleepPhase == 2) {
+                        return state.setAndContinue(SLEEP_HOLD);
+                    }
+
+                    if (sleepPhase == 3) {
+                        return state.setAndContinue(SLEEP_END);
+                    }
+
+                    if (this.onClimbable()) {
+                        return state.setAndContinue(RUN);
+                    }
+
+                    if (!this.onGround()) {
+                        return state.setAndContinue(JUMP);
+                    }
+
+                    if (this.getNavigation().isInProgress()
+                            || this.getDeltaMovement()
+                                    .horizontalDistanceSqr() > 0.0001) {
+                        return state.setAndContinue(RUN);
+                    }
+
+                    return state.setAndContinue(IDLE);
+                })
+        );
+    }
+
+    @Override
+    public AnimatableInstanceCache getAnimatableInstanceCache() {
+        return cache;
+    }
+
+    public boolean isSleepingForTexture() {
+        return sleepPhase != 0;
+    }
+}
+

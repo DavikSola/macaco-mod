@@ -1,0 +1,29 @@
+package com.macacomod;
+
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.biome.v1.BiomeModifications;
+import net.fabricmc.fabric.api.biome.v1.BiomeSelectors;
+import net.minecraft.tags.BiomeTags;
+import net.minecraft.world.entity.MobCategory;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class MacacoMod implements ModInitializer {
+    public static final String MOD_ID = "macaco-mod";
+    public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+
+    @Override
+    public void onInitialize() {
+        MacacoEntities.register();
+
+        BiomeModifications.addSpawn(
+                BiomeSelectors.tag(BiomeTags.IS_JUNGLE),
+                MobCategory.CREATURE,
+                MacacoEntities.MACACO,
+                8,
+                1,
+                3
+        );
+        LOGGER.info("Macaco Mod carregado!");
+    }
+}

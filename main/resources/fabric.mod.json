@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "macaco-mod",
+  "version": "${version}",
+  "name": "Macaco Mod",
+  "description": "Adiciona macacos com personalidades, alimentação, domesticação e comportamento em grupo.",
+  "authors": [
+    "DavikSola"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.macacomod.MacacoMod"
+    ],
+    "client": [
+      "com.macacomod.MacacoModClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "26.3",
+    "java": ">=25",
+    "fabric-api": "*",
+    "geckolib": "*"
+  }
+}
