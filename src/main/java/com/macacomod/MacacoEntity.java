@@ -219,7 +219,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             topY++;
         }
 
-        if (topY - baseY + 1 < 3) return false;
+        if (topY - baseY + 1 < 2) return false;
 
         // A copa precisa estar acima do tronco, não ao lado ou perto do chão.
         int canopyLeaves = 0;
@@ -273,9 +273,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
             {-0.22, 0.22}, {-0.22, -0.22}
         };
 
-        // Apenas uma pequena tolerância vertical: evita ativar a inversão
-        // quando existe uma copa um ou mais blocos acima do macaco.
-        for (double height = 0.0; height <= 0.25; height += 0.125) {
+        // Aceita folhas ligeiramente acima ou abaixo do topo do corpo,
+        // acompanhando copas irregulares sem detectar folhas distantes.
+        for (double height = -0.20; height <= 0.80; height += 0.20) {
             for (double[] offset : offsets) {
                 BlockPos pos = BlockPos.containing(
                         this.getX() + offset[0],
@@ -305,9 +305,14 @@ public class MacacoEntity extends Animal implements GeoEntity {
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 if (dx == 0 && dz == 0) continue;
-                if (level().getBlockState(center.offset(dx, 0, dz)).is(BlockTags.LEAVES)) {
-                    count++;
+                boolean nearby = false;
+                for (int dy = -1; dy <= 1 && !nearby; dy++) {
+                    if (level().getBlockState(center.offset(dx, dy, dz))
+                            .is(BlockTags.LEAVES)) {
+                        nearby = true;
+                    }
                 }
+                if (nearby) count++;
             }
         }
         return count;
@@ -328,9 +333,16 @@ public class MacacoEntity extends Animal implements GeoEntity {
             Vec3 candidate = new Vec3(d[0], 0, d[1]).normalize();
             int stepX = d[0];
             int stepZ = d[1];
-            BlockPos neighbor = support.offset(stepX, 0, stepZ);
-
-            if (!level().getBlockState(neighbor).is(BlockTags.LEAVES)) continue;
+            BlockPos neighbor = null;
+            // A folha de apoio pode subir ou descer um nível na copa.
+            for (int dy = -1; dy <= 1; dy++) {
+                BlockPos probe = support.offset(stepX, dy, stepZ);
+                if (level().getBlockState(probe).is(BlockTags.LEAVES)) {
+                    neighbor = probe;
+                    break;
+                }
+            }
+            if (neighbor == null) continue;
 
             double moveX = candidate.x * 0.30;
             double moveZ = candidate.z * 0.30;
