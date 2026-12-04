@@ -84,6 +84,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private double leafClimbTargetY = 0;
     private double leafClimbStartX = 0;
     private double leafClimbStartZ = 0;
+    private boolean leavingCanopyEdge = false;
 
     private static final int SLEEP_ANIMATION_TICKS = 36;
 
@@ -254,36 +255,42 @@ public class MacacoEntity extends Animal implements GeoEntity {
     }
 
     private Vec3 findAdjacentLeafDirection(BlockPos support) {
-        if (leafDirection.lengthSqr() < 0.001) {
-            return Vec3.ZERO;
-        }
-
+        int[][] directions = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         int oldX = (int) Math.round(leafDirection.x);
         int oldZ = (int) Math.round(leafDirection.z);
 
-        // Só procura folhas nos dois lados da direção atual.
-        int[][] sides = {
-            {-oldZ, oldX},
-            {oldZ, -oldX}
-        };
-
-        for (int[] side : sides) {
-            BlockPos neighbor = support.offset(side[0], 0, side[1]);
-            if (this.level().getBlockState(neighbor).is(BlockTags.LEAVES)
-                    && hasClearance(side[0] * 0.35, 0, side[1] * 0.35)) {
-                return new Vec3(side[0], 0, side[1]);
+        // Mantém a direção atual quando ainda há folhas à frente.
+        if (oldX != 0 || oldZ != 0) {
+            BlockPos ahead = support.offset(oldX, 0, oldZ);
+            if (level().getBlockState(ahead).is(BlockTags.LEAVES)
+                    && hasClearance(oldX * 0.30, 0, oldZ * 0.30)) {
+                return new Vec3(oldX, 0, oldZ);
             }
         }
 
+        // Pode virar para qualquer lado da copa, sem ficar preso a um eixo.
+        int start = this.random.nextInt(directions.length);
+        for (int i = 0; i < directions.length; i++) {
+            int[] d = directions[(start + i) % directions.length];
+            BlockPos neighbor = support.offset(d[0], 0, d[1]);
+            if (level().getBlockState(neighbor).is(BlockTags.LEAVES)
+                    && hasClearance(d[0] * 0.30, 0, d[1] * 0.30)) {
+                return new Vec3(d[0], 0, d[1]);
+            }
+        }
         return Vec3.ZERO;
     }
 
     private void updateLeafCrawling() {
         BlockPos support = getLeafSupportAbove();
 
-        // Subida vertical iniciada na ultima folha.
+        // Primeiro contorna a borda da copa; depois sobe fora das folhas.
         if (leafClimbPhase == 1) {
             setLeafMoving(true);
+            if (leavingCanopyEdge && getLeafSupportAbove() != null) {
+                return;
+            }
+            leavingCanopyEdge = false;
             if (this.getY() >= leafClimbTargetY - 0.03) {
                 leafClimbPhase = 2;
                 this.setWalkingUnderLeaves(false);
@@ -323,51 +330,34 @@ public class MacacoEntity extends Animal implements GeoEntity {
             leafDirection = new Vec3(dx, 0, dz);
         }
 
-        int dx = (int) Math.round(leafDirection.x);
-        int dz = (int) Math.round(leafDirection.z);
-
-        BlockPos ahead = support.offset(dx, 0, dz);
-
-        boolean hasLeafAhead = this.level().getBlockState(ahead).is(BlockTags.LEAVES)
-                && hasClearance(dx * 0.35, 0, dz * 0.35);
-
-        if (!hasLeafAhead) {
-            // Antes de abandonar a copa, tenta continuar pelas folhas laterais.
-            Vec3 sideDirection = findAdjacentLeafDirection(support);
-            if (sideDirection.lengthSqr() > 0.001) {
-                leafDirection = sideDirection;
-                leafDirectionTimer = 0;
-                setLeafMoving(true);
-                return;
-            }
-
-            // Sem folhas laterais: só sobe se o corpo couber acima da copa.
-            double targetY = support.getY() + 1.0;
-            double climbAmount = targetY - this.getY();
-
-            if (climbAmount <= 0 || !hasClearance(0, climbAmount, 0)) {
-                setLeafMoving(false);
-                return;
-            }
-
-            leafClimbStartX = this.getX();
-            leafClimbStartZ = this.getZ();
-            leafClimbTargetY = targetY;
-            leafClimbPhase = 1;
-
-            this.setWalkingUnderLeaves(true);
-            this.setNoGravity(true);
+        Vec3 nextDirection = findAdjacentLeafDirection(support);
+        if (nextDirection.lengthSqr() > 0.001) {
+            leafDirection = nextDirection;
+            float yaw = (float) (
+                    Math.atan2(-leafDirection.x, leafDirection.z)
+                    * 180.0 / Math.PI
+            );
+            this.setYRot(yaw);
+            setLeafMoving(true);
             return;
         }
 
-        float yaw = (float) (
-                Math.atan2(-leafDirection.x, leafDirection.z)
-                * 180.0 / Math.PI
-        );
+        // Sem folhas conectadas: tenta sair pela borda antes de subir.
+        int dx = (int) Math.round(leafDirection.x);
+        int dz = (int) Math.round(leafDirection.z);
+        if (dx == 0 && dz == 0) {
+            dx = 1;
+            leafDirection = new Vec3(1, 0, 0);
+        }
 
-        this.setYRot(yaw);
-        leafDirectionTimer = (leafDirectionTimer + 1) % 50;
-        setLeafMoving(leafDirectionTimer < 32);
+        leafClimbStartX = this.getX();
+        leafClimbStartZ = this.getZ();
+        leafClimbTargetY = support.getY() + 1.0;
+        leavingCanopyEdge = true;
+        leafClimbPhase = 1;
+        this.setWalkingUnderLeaves(true);
+        this.setNoGravity(true);
+        setLeafMoving(true);
     }
 
     private class TreeClimbGoal extends Goal {
@@ -443,19 +433,32 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         if (leafClimbPhase == 1) {
-            // Sobe em pequenos passos, sem atravessar blocos.
+            // Sai horizontalmente da projeção da copa para não subir através das folhas.
+            if (leavingCanopyEdge && getLeafSupportAbove() != null) {
+                Vec3 outward = leafDirection.normalize().scale(0.08);
+                if (hasClearance(outward.x, 0, outward.z)) {
+                    this.setPos(this.getX() + outward.x, this.getY(), this.getZ() + outward.z);
+                } else {
+                    leafClimbPhase = 0;
+                    leavingCanopyEdge = false;
+                    setLeafMoving(false);
+                    this.setNoGravity(false);
+                }
+                this.setDeltaMovement(Vec3.ZERO);
+                return;
+            }
+
+            leavingCanopyEdge = false;
             double nextY = Math.min(this.getY() + 0.08, leafClimbTargetY);
             double stepY = nextY - this.getY();
-
             if (stepY > 0 && hasClearance(0, stepY, 0)) {
                 this.setPos(this.getX(), nextY, this.getZ());
             } else {
                 leafClimbPhase = 0;
-                this.setWalkingUnderLeaves(true);
+                this.setWalkingUnderLeaves(false);
                 this.setNoGravity(false);
                 setLeafMoving(false);
             }
-
             this.setDeltaMovement(Vec3.ZERO);
             return;
         }
@@ -480,7 +483,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         if (this.isWalkingUnderLeaves()) {
             if (isLeafMoving() && leafDirection.lengthSqr() > 0.001) {
-                Vec3 movement = leafDirection.normalize().scale(0.06);
+                Vec3 movement = leafDirection.normalize().scale(0.09);
                 if (hasClearance(movement.x, movement.y, movement.z)) {
                     this.move(MoverType.SELF, movement);
                 } else {
