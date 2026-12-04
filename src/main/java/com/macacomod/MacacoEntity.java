@@ -74,7 +74,6 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private int sleepPhase = 0;
     private int sleepAnimationTicks = 0;
     private int soundTimer = 200;
-    private int treeSearchTimer = 0;
     private int leafDirectionTimer = 0;
     private Vec3 leafDirection = Vec3.ZERO;
 
