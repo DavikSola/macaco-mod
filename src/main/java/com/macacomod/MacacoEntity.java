@@ -58,7 +58,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             RawAnimation.begin().thenPlay("jump");
 
     private static final RawAnimation SLEEP =
-            RawAnimation.begin().thenLoop("sleep");
+            RawAnimation.begin().thenLoop("sleep_hold");
 
     private static final RawAnimation EATING =
             RawAnimation.begin().thenPlay("eating");
