@@ -387,18 +387,17 @@ public class MacacoEntity extends Animal implements GeoEntity {
             double moveZ = candidate.z * 0.30;
             if (!hasClearance(moveX, 0, moveZ)) continue;
 
-            // Menos folhas ao redor significa que o caminho está mais perto da borda.
+            // Procura progressivamente regiões menos densas, aproximando-se
+            // da borda da copa em vez de circular apenas pelo centro.
             int surroundingLeaves = countNearbyLeafSupports(neighbor);
-            double turnPenalty = 1.0 - current.dot(candidate);
+            double forwardAlignment = current.dot(candidate);
+            double turnPenalty = 1.0 - forwardAlignment;
 
-            // Mantém o movimento fluido e evita ficar preso em pontas estreitas.
-            // A borda recebe apenas uma preferência leve, sem obrigar o macaco
-            // a abandonar a copa ou seguir sempre em linha reta.
-            // Prefere continuidade na direção atual e regiões com mais folhas,
-            // para atravessar a copa em vez de escolher pontas isoladas.
-            double score = turnPenalty * 2.2
-                    - surroundingLeaves * 0.35
-                    - current.dot(candidate) * 0.35;
+            // A continuidade evita mudanças bruscas; menos folhas ao redor
+            // favorecem caminhos que levam até a borda.
+            double score = turnPenalty * 1.35
+                    + surroundingLeaves * 0.30
+                    - forwardAlignment * 1.10;
 
             if (score < bestScore) {
                 bestScore = score;
@@ -946,8 +945,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 (this.isWalkingUnderLeaves() || leafClimbPhase == 1
                         || leafClimbPhase == 2 || autoClimbingTree)
         );
-Vec3 logDirection = getAdjacentLogDirection();
-        if (logDirection != null) {
+// Só aponta para o tronco durante a escalada. Embaixo da copa,
+        // updateLeafCrawling controla a direção sem o tronco girar o macaco.
+        Vec3 logDirection = getAdjacentLogDirection();
+        if (logDirection != null && !isWalkingUnderLeaves()
+                && leafClimbPhase == 0) {
             float yaw = (float)(Math.atan2(-logDirection.x, logDirection.z) * 180.0 / Math.PI);
             this.setYRot(yaw);
         }
