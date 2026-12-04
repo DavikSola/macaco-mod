@@ -488,7 +488,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafDirection = exit;
                 leafClimbStartX = getX();
                 leafClimbStartZ = getZ();
-                leafClimbTargetY = support.getY() + 1.0;
+                leafClimbTargetY = support.getY() + 1.25;
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
