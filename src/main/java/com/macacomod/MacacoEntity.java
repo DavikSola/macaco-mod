@@ -579,59 +579,6 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return getY() + (countVerticalCanopyLeaves(support) >= 2 ? 3.0 : 2.0);
     }
 
-    // Procura um ponto real para pousar na parte superior da copa.
-    // O bloco precisa oferecer apoio por cima e espaço livre para o corpo.
-    private boolean findTopLandingSpot(BlockPos edgeSupport, Vec3 exitDirection) {
-        Vec3 forward = exitDirection.normalize();
-        Vec3 side = new Vec3(-forward.z, 0, forward.x);
-        double bestScore = Double.MAX_VALUE;
-        double bestX = 0, bestY = 0, bestZ = 0;
-        boolean found = false;
-
-        for (double distance = 1.0; distance <= 4.0; distance += 0.5) {
-            for (int lateral = -2; lateral <= 2; lateral++) {
-                double x = getX() + forward.x * distance + side.x * lateral * 0.5;
-                double z = getZ() + forward.z * distance + side.z * lateral * 0.5;
-                for (int dy = 0; dy <= 3; dy++) {
-                    BlockPos support = BlockPos.containing(x, edgeSupport.getY() + dy, z);
-                    var state = level().getBlockState(support);
-                    if (state.getCollisionShape(level(), support).isEmpty()) continue;
-                    if (state.is(BlockTags.LEAVES) && !isPartOfCanopy(support)) continue;
-
-                    double landingX = support.getX() + 0.5;
-                    double landingY = support.getY() + 1.01;
-                    double landingZ = support.getZ() + 0.5;
-                    double dx = landingX - getX();
-                    double dyMove = landingY - getY();
-                    double dz = landingZ - getZ();
-                    if (Math.abs(dyMove) > 4.0
-                            || !hasClearance(dx, dyMove, dz)) continue;
-
-                    BlockPos above = support.above();
-                    if (!level().getBlockState(above).getCollisionShape(level(), above).isEmpty()) {
-                        continue;
-                    }
-
-                    double score = dx * dx + dz * dz + dyMove * dyMove * 0.45
-                            + Math.abs(lateral) * 0.15;
-                    if (score < bestScore) {
-                        bestScore = score;
-                        bestX = landingX;
-                        bestY = landingY;
-                        bestZ = landingZ;
-                        found = true;
-                    }
-                }
-            }
-        }
-
-        if (!found) return false;
-        leafClimbStartX = bestX;
-        leafClimbStartZ = bestZ;
-        leafClimbTargetY = bestY;
-        return true;
-    }
-
     private void updateLeafCrawling() {
         BlockPos support = getLeafSupportAbove();
 
@@ -641,8 +588,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
         // À noite, sair da parte inferior da copa é prioridade para alcançar um local de descanso.
         if (isNightTime() && leafClimbPhase == 0 && support != null) {
             Vec3 exit = findClearCanopyExit();
-            if (exit.lengthSqr() > 0.001 && findTopLandingSpot(support, exit)) {
+            if (exit.lengthSqr() > 0.001) {
                 leafDirection = exit;
+                leafClimbStartX = getX();
+                leafClimbStartZ = getZ();
+                leafClimbTargetY = getCanopyExitHeight(support);
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
@@ -661,10 +611,15 @@ public class MacacoEntity extends Animal implements GeoEntity {
             }
             leavingCanopyEdge = false;
             if (this.getY() >= leafClimbTargetY - 0.03) {
-                // A altura do pouso foi validada antes da saída da copa.
-                // Agora procura horizontalmente o ponto exato que tem apoio e espaço.
+                // Ao alcançar a altura da borda, procura outra seção de folhas
+                // acima da cabeça. Se encontrar, volta a andar pendurado e continua
+                // atravessando a copa; se não, encerra a escalada com segurança.
                 leafClimbPhase = 2;
                 leavingCanopyEdge = false;
+                leafClimbStartX = getX();
+                leafClimbStartZ = getZ();
+                // Continua invertido durante o deslocamento para o topo.
+                // A pose normal só volta quando o macaco estiver totalmente fora da borda.
                 this.setWalkingUnderLeaves(true);
                 this.setNoGravity(true);
                 setLeafMoving(true);
@@ -675,21 +630,18 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         // Caminha sobre a parte superior na mesma direcao.
         if (leafClimbPhase == 2) {
-            double dx = leafClimbStartX - getX();
-            double dz = leafClimbStartZ - getZ();
+            setLeafMoving(true);
+            double dx = this.getX() - leafClimbStartX;
+            double dz = this.getZ() - leafClimbStartZ;
             double distance = Math.sqrt(dx * dx + dz * dz);
-            setLeafMoving(distance > 0.10);
 
-            if (distance <= 0.12) {
-                setPos(leafClimbStartX, leafClimbTargetY, leafClimbStartZ);
+            if (distance >= 0.8) {
                 leafClimbPhase = 0;
-                leavingCanopyEdge = false;
                 leafDirectionTimer = 0;
-                setWalkingUnderLeaves(false);
-                setNoGravity(false);
+                this.setWalkingUnderLeaves(false);
+                this.setNoGravity(false);
                 setLeafMoving(false);
                 leafDirection = Vec3.ZERO;
-                setDeltaMovement(Vec3.ZERO);
             }
             return;
         }
@@ -738,8 +690,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
         // Ao detectar o fim lateral da copa, tenta sair por uma direção livre.
         if (!leafAhead || !leafFurtherAhead) {
             Vec3 exit = findClearCanopyExit();
-            if (exit.lengthSqr() > 0.001 && findTopLandingSpot(support, exit)) {
+            if (exit.lengthSqr() > 0.001) {
                 leafDirection = exit;
+                leafClimbStartX = getX();
+                leafClimbStartZ = getZ();
+                leafClimbTargetY = getCanopyExitHeight(support);
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
@@ -883,46 +838,46 @@ public class MacacoEntity extends Animal implements GeoEntity {
             }
 
             leavingCanopyEdge = false;
-            double nextY = Math.min(getY() + 0.10, leafClimbTargetY);
-            double stepY = nextY - getY();
-            // Sobe pela lateral externa até a altura do ponto de pouso já validado.
-            if (stepY > 0 && hasClearance(0, stepY, 0)) {
-                setPos(getX(), nextY, getZ());
-            } else if (stepY > 0) {
-                // Se houver um bloqueio, procura um pouso alternativo antes de desistir.
-                BlockPos current = BlockPos.containing(getX(), getY(), getZ());
-                if (!findTopLandingSpot(current, leafDirection)) {
-                    leafClimbPhase = 0;
-                    setWalkingUnderLeaves(false);
-                    setNoGravity(false);
-                    setLeafMoving(false);
-                }
+            double nextY = Math.min(this.getY() + 0.10, leafClimbTargetY);
+            double stepY = nextY - this.getY();
+            // Continua avançando um pouco para fora enquanto sobe pela lateral
+            // da copa, em vez de ficar subindo parado no mesmo ponto.
+            Vec3 forward = leafDirection.lengthSqr() > 0.001
+                    ? leafDirection.normalize().scale(0.035) : Vec3.ZERO;
+            if (stepY > 0 && hasClearance(forward.x, stepY, forward.z)) {
+                this.setPos(this.getX() + forward.x, nextY, this.getZ() + forward.z);
+            } else {
+                leafClimbPhase = 0;
+                this.setWalkingUnderLeaves(false);
+                this.setNoGravity(false);
+                setLeafMoving(false);
             }
-            setDeltaMovement(Vec3.ZERO);
+            this.setDeltaMovement(Vec3.ZERO);
             return;
         }
 
         if (leafClimbPhase == 2) {
-            // Move-se até o ponto verificado na parte superior da copa.
-            double dx = leafClimbStartX - getX();
-            double dz = leafClimbStartZ - getZ();
-            double distance = Math.sqrt(dx * dx + dz * dz);
-            if (distance > 0.12) {
-                double step = Math.min(0.08, distance);
-                double mx = dx / distance * step;
-                double mz = dz / distance * step;
-                if (hasClearance(mx, 0, mz)) {
-                    setPos(getX() + mx, getY(), getZ() + mz);
-                } else {
-                    leafClimbPhase = 0;
-                    setWalkingUnderLeaves(false);
-                    setNoGravity(false);
-                    setLeafMoving(false);
-                    leafDirection = Vec3.ZERO;
-                    leafDirectionTimer = 0;
-                }
+            // Depois de subir pela borda, recua para a parte superior da copa.
+            Vec3 direction = leafDirection.lengthSqr() > 0.001
+                    ? leafDirection.normalize().scale(-1.0) : Vec3.ZERO;
+            double dx = direction.x * 0.06;
+            double dz = direction.z * 0.06;
+
+            if (direction.lengthSqr() > 0.001 && hasClearance(dx, 0, dz)) {
+                this.setPos(this.getX() + dx, this.getY(), this.getZ() + dz);
+                float yaw = (float)(Math.atan2(-direction.x, direction.z) * 180.0 / Math.PI);
+                turnSmoothly(yaw, 8.0F);
+            } else {
+                // Se o recuo estiver bloqueado, encerra a transição sem congelar o macaco.
+                leafClimbPhase = 0;
+                this.setWalkingUnderLeaves(false);
+                this.setNoGravity(false);
+                setLeafMoving(false);
+                leafDirection = Vec3.ZERO;
+                leafDirectionTimer = 0;
             }
-            setDeltaMovement(Vec3.ZERO);
+
+            this.setDeltaMovement(Vec3.ZERO);
             return;
         }
 
