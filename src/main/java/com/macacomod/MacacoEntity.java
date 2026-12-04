@@ -487,7 +487,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         // continuamente: folhas em alturas diferentes causavam pequenos saltos.
         double targetY = support.getY() - getBbHeight() - 0.01;
         double difference = targetY - getY();
-        if (Math.abs(difference) > 0.08 && Math.abs(difference) < 0.35
+        if (Math.abs(difference) > 0.03 && Math.abs(difference) <= 0.65
                 && hasClearance(0, difference, 0)) {
             setPos(getX(), targetY, getZ());
             setDeltaMovement(Vec3.ZERO);
@@ -860,13 +860,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 }
 
                 // Ao encontrar a copa, deixa o detector de folhas assumir o controle.
-                BlockPos overhead = BlockPos.containing(
-                        getX(), getY() + getBbHeight() + 0.02, getZ());
-                if (level().getBlockState(overhead).is(BlockTags.LEAVES)
-                        && isPartOfCanopy(overhead)) {
+                BlockPos overhead = getLeafSupportAbove();
+                if (overhead != null) {
                     autoClimbingTree = false;
-                    setWalkingUnderLeaves(true);
                     alignUnderCanopy(overhead);
+                    setWalkingUnderLeaves(true);
                     setNoGravity(true);
                     setLeafMoving(true);
                     this.setDeltaMovement(Vec3.ZERO);
