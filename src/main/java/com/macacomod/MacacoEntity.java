@@ -245,34 +245,33 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return null;
     }
 
+    // Verifica se o corpo inteiro cabe na posição antes de mover.
+    private boolean hasClearance(double dx, double dy, double dz) {
+        return this.level().noCollision(
+                this,
+                this.getBoundingBox().move(dx, dy, dz)
+        );
+    }
+
     private Vec3 findAdjacentLeafDirection(BlockPos support) {
-        int[][] directions = {
-            {1, 0},
-            {-1, 0},
-            {0, 1},
-            {0, -1}
-        };
-
-        // Primeiro tenta continuar na direção atual.
-        if (leafDirection.lengthSqr() > 0.001) {
-            int oldX = (int) Math.round(leafDirection.x);
-            int oldZ = (int) Math.round(leafDirection.z);
-
-            BlockPos next = support.offset(oldX, 0, oldZ);
-
-            if (this.level().getBlockState(next).is(BlockTags.LEAVES)) {
-                return new Vec3(oldX, 0, oldZ);
-            }
+        if (leafDirection.lengthSqr() < 0.001) {
+            return Vec3.ZERO;
         }
 
-        // Depois procura uma direção disponível, sem sorteio.
-        for (int[] direction : directions) {
-            BlockPos neighbor = support.offset(
-                    direction[0], 0, direction[1]
-            );
+        int oldX = (int) Math.round(leafDirection.x);
+        int oldZ = (int) Math.round(leafDirection.z);
 
-            if (this.level().getBlockState(neighbor).is(BlockTags.LEAVES)) {
-                return new Vec3(direction[0], 0, direction[1]);
+        // Só procura folhas nos dois lados da direção atual.
+        int[][] sides = {
+            {-oldZ, oldX},
+            {oldZ, -oldX}
+        };
+
+        for (int[] side : sides) {
+            BlockPos neighbor = support.offset(side[0], 0, side[1]);
+            if (this.level().getBlockState(neighbor).is(BlockTags.LEAVES)
+                    && hasClearance(side[0] * 0.35, 0, side[1] * 0.35)) {
+                return new Vec3(side[0], 0, side[1]);
             }
         }
 
@@ -329,13 +328,31 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         BlockPos ahead = support.offset(dx, 0, dz);
 
-        if (!this.level().getBlockState(ahead).is(BlockTags.LEAVES)) {
-            // A ultima folha inicia a subida.
-            // Nao precisa existir madeira na borda.
+        boolean hasLeafAhead = this.level().getBlockState(ahead).is(BlockTags.LEAVES)
+                && hasClearance(dx * 0.35, 0, dz * 0.35);
+
+        if (!hasLeafAhead) {
+            // Antes de abandonar a copa, tenta continuar pelas folhas laterais.
+            Vec3 sideDirection = findAdjacentLeafDirection(support);
+            if (sideDirection.lengthSqr() > 0.001) {
+                leafDirection = sideDirection;
+                leafDirectionTimer = 0;
+                setLeafMoving(true);
+                return;
+            }
+
+            // Sem folhas laterais: só sobe se o corpo couber acima da copa.
+            double targetY = support.getY() + 1.0;
+            double climbAmount = targetY - this.getY();
+
+            if (climbAmount <= 0 || !hasClearance(0, climbAmount, 0)) {
+                setLeafMoving(false);
+                return;
+            }
+
             leafClimbStartX = this.getX();
             leafClimbStartZ = this.getZ();
-
-            leafClimbTargetY = support.getY() + 1.0;
+            leafClimbTargetY = targetY;
             leafClimbPhase = 1;
 
             this.setWalkingUnderLeaves(true);
@@ -426,26 +443,36 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         if (leafClimbPhase == 1) {
-            // Sobe a partir da ultima folha.
-            double nextY = Math.min(
-                    this.getY() + 0.08,
-                    leafClimbTargetY
-            );
+            // Sobe em pequenos passos, sem atravessar blocos.
+            double nextY = Math.min(this.getY() + 0.08, leafClimbTargetY);
+            double stepY = nextY - this.getY();
 
-            this.setPos(this.getX(), nextY, this.getZ());
+            if (stepY > 0 && hasClearance(0, stepY, 0)) {
+                this.setPos(this.getX(), nextY, this.getZ());
+            } else {
+                leafClimbPhase = 0;
+                this.setWalkingUnderLeaves(true);
+                this.setNoGravity(false);
+                setLeafMoving(false);
+            }
+
             this.setDeltaMovement(Vec3.ZERO);
             return;
         }
 
         if (leafClimbPhase == 2) {
-            // Continua na mesma direcao sobre a copa.
+            // Continua sobre a copa apenas se houver espaço livre.
             Vec3 direction = leafDirection.normalize();
+            double dx = direction.x * 0.06;
+            double dz = direction.z * 0.06;
 
-            this.setPos(
-                    this.getX() + direction.x * 0.06,
-                    this.getY(),
-                    this.getZ() + direction.z * 0.06
-            );
+            if (hasClearance(dx, 0, dz)) {
+                this.setPos(this.getX() + dx, this.getY(), this.getZ() + dz);
+            } else {
+                leafClimbPhase = 0;
+                this.setWalkingUnderLeaves(false);
+                this.setNoGravity(false);
+            }
 
             this.setDeltaMovement(Vec3.ZERO);
             return;
@@ -454,7 +481,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
         if (this.isWalkingUnderLeaves()) {
             if (isLeafMoving() && leafDirection.lengthSqr() > 0.001) {
                 Vec3 movement = leafDirection.normalize().scale(0.06);
-                this.move(MoverType.SELF, movement);
+                if (hasClearance(movement.x, movement.y, movement.z)) {
+                    this.move(MoverType.SELF, movement);
+                } else {
+                    setLeafMoving(false);
+                }
             }
             this.setDeltaMovement(Vec3.ZERO);
             return;
@@ -462,7 +493,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         if (this.horizontalCollision && getAdjacentLogDirection() != null) {
             Vec3 movement = this.getDeltaMovement();
-            this.setDeltaMovement(movement.x, 0.22, movement.z);
+            double climbSpeed = hasClearance(0, 0.22, 0) ? 0.22 : 0.0;
+            this.setDeltaMovement(movement.x, climbSpeed, movement.z);
         }
 
         super.travel(travelVector);
