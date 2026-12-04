@@ -843,12 +843,47 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         if (autoClimbingTree) {
+            // A copa tem prioridade sobre a detecção lateral do tronco.
+            // Isso impede que o macaco abandone a escalada antes de alcançar as folhas.
+            BlockPos canopySupport = getLeafSupportAbove();
+            if (canopySupport != null) {
+                autoClimbingTree = false;
+                alignUnderCanopy(canopySupport);
+                setWalkingUnderLeaves(true);
+                setNoGravity(true);
+                setLeafMoving(true);
+                leafDirectionTimer = 0;
+                this.setDeltaMovement(Vec3.ZERO);
+                return;
+            }
+
             Vec3 trunkDirection = getAdjacentLogDirection();
             if (trunkDirection == null) {
+                // Se as folhas da copa já estão próximas, mantém a escalada ativa
+                // por mais alguns ticks para o detector de suporte encontrá-las.
+                BlockPos nearby = BlockPos.containing(
+                        getX(), getY() + getBbHeight() + 0.55, getZ());
+                boolean canopyNearby = false;
+                for (int dx = -1; dx <= 1 && !canopyNearby; dx++) {
+                    for (int dz = -1; dz <= 1 && !canopyNearby; dz++) {
+                        for (int dy = 0; dy <= 2; dy++) {
+                            BlockPos check = nearby.offset(dx, dy, dz);
+                            if (level().getBlockState(check).is(BlockTags.LEAVES)
+                                    && isPartOfCanopy(check)) {
+                                canopyNearby = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (canopyNearby) {
+                    setNoGravity(true);
+                    this.setDeltaMovement(Vec3.ZERO);
+                    return;
+                }
                 autoClimbingTree = false;
                 setNoGravity(false);
             } else {
-                // Mantém o rosto voltado para o tronco e sobe em passos verticais.
                 float climbYaw = (float)(Math.atan2(-trunkDirection.x,
                         trunkDirection.z) * 180.0 / Math.PI);
                 turnSmoothly(climbYaw, 10.0F);
@@ -859,14 +894,15 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     return;
                 }
 
-                // Ao encontrar a copa, deixa o detector de folhas assumir o controle.
-                BlockPos overhead = getLeafSupportAbove();
-                if (overhead != null) {
+                // A subida bloqueou: tenta localizar folhas próximas da copa.
+                canopySupport = getLeafSupportAbove();
+                if (canopySupport != null) {
                     autoClimbingTree = false;
-                    alignUnderCanopy(overhead);
+                    alignUnderCanopy(canopySupport);
                     setWalkingUnderLeaves(true);
                     setNoGravity(true);
                     setLeafMoving(true);
+                    leafDirectionTimer = 0;
                     this.setDeltaMovement(Vec3.ZERO);
                     return;
                 }
