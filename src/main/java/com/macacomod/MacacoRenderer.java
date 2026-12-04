@@ -23,6 +23,8 @@ public class MacacoRenderer
     ) {
         super.extractRenderState(entity, state, partialTick);
         state.isUpsideDown = entity.isWalkingUnderLeaves();
+        // Marcador visual para a pose lateral durante a escalada.
+        state.isAutoSpinAttack = entity.isClimbingLeafWall();
     }
 
     @Override
@@ -34,25 +36,31 @@ public class MacacoRenderer
         LivingEntityRenderState state = renderPassInfo.renderState();
 
         boolean underLeaves = state.isUpsideDown;
+        boolean climbingSide = state.isAutoSpinAttack;
 
-        // Impede a rotação automática de 180 graus do GeckoLib.
+        // Evita que o renderizador aplique rotações automáticas por cima da pose.
         state.isUpsideDown = false;
+        state.isAutoSpinAttack = false;
 
         try {
             super.applyRotations(renderPassInfo, poseStack, scale);
         } finally {
             state.isUpsideDown = underLeaves;
+            state.isAutoSpinAttack = climbingSide;
         }
 
-        // Embaixo das folhas: rotação de 90 graus.
-        if (underLeaves) {
+        if (underLeaves || climbingSide) {
             poseStack.translate(
                     0.0F,
                     (state.boundingBoxHeight + 0.1F) / scale,
                     0.0F
             );
 
-            poseStack.rotateDegrees(Axis.ZP, 180.0F);
+            // Sob a copa: 180 graus. Na lateral: 90 graus.
+            poseStack.rotateDegrees(
+                    Axis.ZP,
+                    climbingSide ? 90.0F : 180.0F
+            );
         }
     }
 }
