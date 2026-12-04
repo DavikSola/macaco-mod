@@ -932,9 +932,9 @@ Vec3 logDirection = getAdjacentLogDirection();
                         return state.setAndContinue(SLEEP_END);
                     }
 
-                    // A subida e o avanço sobre o topo da copa usam IDLE.
+                    // A subida pela borda e o avanço sobre o topo da copa usam RUN.
                     if (leafClimbPhase == 1 || leafClimbPhase == 2) {
-                        return state.setAndContinue(IDLE);
+                        return state.setAndContinue(RUN);
                     }
 
                     if (this.isWalkingUnderLeaves()) {
