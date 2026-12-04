@@ -294,10 +294,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
             // Menos folhas ao redor significa que o caminho está mais perto da borda.
             int surroundingLeaves = countNearbyLeafSupports(neighbor);
             double turnPenalty = 1.0 - current.dot(candidate);
-            double score = surroundingLeaves * 1.35 + turnPenalty * 2.4;
+            double score = surroundingLeaves * 3.0 + turnPenalty * 1.35;
 
-            // Pequena preferência por continuar avançando, sem prender o macaco em um eixo.
-            score -= current.dot(candidate) * 0.35;
+            // Prioriza claramente rotas que se aproximam da borda da copa.
+            score -= current.dot(candidate) * 0.15;
 
             if (score < bestScore) {
                 bestScore = score;
@@ -322,17 +322,17 @@ public class MacacoEntity extends Animal implements GeoEntity {
         double bestScore = Double.MAX_VALUE;
         for (int[] d : directions) {
             Vec3 dir = new Vec3(d[0], 0, d[1]).normalize();
-            double dx = dir.x * 0.18;
-            double dz = dir.z * 0.18;
+            double dx = dir.x * 0.28;
+            double dz = dir.z * 0.28;
             if (!hasClearance(dx, 0, dz)) continue;
             BlockPos overhead = BlockPos.containing(
-                    getX() + dir.x * 0.65,
+                    getX() + dir.x * 0.95,
                     getY() + getBbHeight() + 0.02,
-                    getZ() + dir.z * 0.65
+                    getZ() + dir.z * 0.95
             );
             if (level().getBlockState(overhead).is(BlockTags.LEAVES)) continue;
             // A subida vertical também precisa estar livre no ponto de saída.
-            if (!hasClearance(dx, 0.12, dz)) continue;
+            if (!hasClearance(dx, 0.12, dz) || !hasClearance(dx, 0.35, dz)) continue;
             double score = countNearbyLeafSupports(overhead) * 0.15
                     + (random.nextDouble() * 0.08);
             if (score < bestScore) {
@@ -418,20 +418,41 @@ public class MacacoEntity extends Animal implements GeoEntity {
             return;
         }
 
-        int dx = (int) Math.round(leafDirection.x);
-        int dz = (int) Math.round(leafDirection.z);
-        BlockPos ahead = support.offset(dx, 0, dz);
+        // Detecta a borda olhando adiante pela direção real, inclusive em diagonais.
+        Vec3 forward = leafDirection.normalize();
+        BlockPos nearAhead = BlockPos.containing(
+                support.getX() + 0.5 + forward.x * 0.75,
+                support.getY(),
+                support.getZ() + 0.5 + forward.z * 0.75
+        );
+        BlockPos farAhead = BlockPos.containing(
+                support.getX() + 0.5 + forward.x * 1.35,
+                support.getY(),
+                support.getZ() + 0.5 + forward.z * 1.35
+        );
+        boolean leafAhead = level().getBlockState(nearAhead).is(BlockTags.LEAVES)
+                || level().getBlockState(farAhead).is(BlockTags.LEAVES);
 
-        // Quando o rumo escolhido chega à última folha, continua para fora da copa.
-        if (!level().getBlockState(ahead).is(BlockTags.LEAVES)) {
-            leafClimbStartX = this.getX();
-            leafClimbStartZ = this.getZ();
-            leafClimbTargetY = support.getY() + 1.0;
-            leavingCanopyEdge = true;
-            leafClimbPhase = 1;
-            this.setWalkingUnderLeaves(true);
-            this.setNoGravity(true);
-            setLeafMoving(true);
+        // Ao detectar o fim lateral da copa, tenta sair por uma direção livre.
+        if (!leafAhead) {
+            Vec3 exit = findClearCanopyExit();
+            if (exit.lengthSqr() > 0.001) {
+                leafDirection = exit;
+                leafClimbStartX = getX();
+                leafClimbStartZ = getZ();
+                leafClimbTargetY = support.getY() + 1.0;
+                leavingCanopyEdge = true;
+                edgeExitAttempts = 0;
+                leafClimbPhase = 1;
+                setWalkingUnderLeaves(true);
+                setNoGravity(true);
+                setLeafMoving(true);
+                return;
+            }
+            // Saída bloqueada: muda o rumo e procura outra borda.
+            leafDirection = Vec3.ZERO;
+            leafDirectionTimer = 0;
+            setLeafMoving(false);
             return;
         }
 
@@ -577,7 +598,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         if (this.isWalkingUnderLeaves()) {
             if (isLeafMoving() && leafDirection.lengthSqr() > 0.001) {
-                Vec3 movement = leafDirection.normalize().scale(0.09);
+                Vec3 movement = leafDirection.normalize().scale(0.13);
                 if (hasClearance(movement.x, movement.y, movement.z)) {
                     this.move(MoverType.SELF, movement);
                 } else {
