@@ -584,6 +584,25 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return getY() + (countVerticalCanopyLeaves(support) >= 2 ? 3.0 : 2.0);
     }
 
+    // Encontra a parede lateral de folhas que o macaco deve escalar.
+    // A direção aponta da parede para fora, mantendo o corpo encostado nela.
+    private BlockPos findLeafWallAnchor(Vec3 outward) {
+        if (outward.lengthSqr() < 0.001) return null;
+        Vec3 dir = outward.normalize();
+        for (int dy = -1; dy <= 2; dy++) {
+            BlockPos candidate = BlockPos.containing(
+                    getX() - dir.x * 0.55,
+                    getY() + dy,
+                    getZ() - dir.z * 0.55
+            );
+            if (level().getBlockState(candidate).is(BlockTags.LEAVES)
+                    && isPartOfCanopy(candidate)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
     // Procura um bloco de folhas firme atrás da direção de subida.
     // Só aceita posições com espaço livre para o corpo inteiro.
     private boolean findTopLandingBehind() {
@@ -901,27 +920,54 @@ public class MacacoEntity extends Animal implements GeoEntity {
             }
 
             leavingCanopyEdge = false;
-            double nextY = Math.min(this.getY() + 0.10, leafClimbTargetY);
-            double stepY = nextY - this.getY();
-            // Continua avançando um pouco para fora enquanto sobe pela lateral
-            // da copa, em vez de ficar subindo parado no mesmo ponto.
-            Vec3 forward = leafDirection.lengthSqr() > 0.001
-                    ? leafDirection.normalize().scale(0.035) : Vec3.ZERO;
-            if (stepY > 0 && hasClearance(forward.x, stepY, forward.z)) {
-                this.setPos(this.getX() + forward.x, nextY, this.getZ() + forward.z);
+            // A escalada lateral é feita na vertical, com o corpo ereto e
+            // encostado na parede de folhas. Nunca sobe diagonalmente no vazio.
+            setWalkingUnderLeaves(false);
+            Vec3 outward = leafDirection.lengthSqr() > 0.001
+                    ? leafDirection.normalize() : Vec3.ZERO;
+            BlockPos wall = findLeafWallAnchor(outward);
+
+            if (wall != null) {
+                double sideOffset = 0.5 + this.getBbWidth() * 0.5 + 0.025;
+                double wallX = wall.getX() + 0.5 + outward.x * sideOffset;
+                double wallZ = wall.getZ() + 0.5 + outward.z * sideOffset;
+                double correctionX = wallX - this.getX();
+                double correctionZ = wallZ - this.getZ();
+                // Corrige somente a distância até a parede; a subida permanece vertical.
+                double correctionLength = Math.sqrt(correctionX * correctionX + correctionZ * correctionZ);
+                double maxCorrection = 0.035;
+                if (correctionLength > maxCorrection) {
+                    correctionX = correctionX / correctionLength * maxCorrection;
+                    correctionZ = correctionZ / correctionLength * maxCorrection;
+                }
+                double nextY = Math.min(this.getY() + 0.08, leafClimbTargetY);
+                double stepY = nextY - this.getY();
+                if (stepY > 0 && hasClearance(correctionX, stepY, correctionZ)) {
+                    this.setPos(this.getX() + correctionX, nextY, this.getZ() + correctionZ);
+                } else {
+                    // Se a parede terminou ou ficou bloqueada, procura outra borda.
+                    Vec3 alternate = findClearCanopyExit();
+                    if (alternate.lengthSqr() > 0.001) {
+                        leafDirection = alternate;
+                        leavingCanopyEdge = true;
+                        edgeExitAttempts = 0;
+                        setWalkingUnderLeaves(true);
+                    } else {
+                        leafClimbPhase = 0;
+                        this.setNoGravity(false);
+                        setLeafMoving(false);
+                    }
+                }
             } else {
-                // Há um bloco na frente: procura outra saída livre ao redor
-                // da copa, em vez de cancelar a escalada e ficar parado.
+                // Sem folhas ao lado, não continua subindo flutuando.
                 Vec3 alternate = findClearCanopyExit();
                 if (alternate.lengthSqr() > 0.001) {
                     leafDirection = alternate;
                     leavingCanopyEdge = true;
                     edgeExitAttempts = 0;
-                    setLeafMoving(true);
+                    setWalkingUnderLeaves(true);
                 } else {
                     leafClimbPhase = 0;
-                    leavingCanopyEdge = false;
-                    this.setWalkingUnderLeaves(false);
                     this.setNoGravity(false);
                     setLeafMoving(false);
                 }
