@@ -254,31 +254,61 @@ public class MacacoEntity extends Animal implements GeoEntity {
         );
     }
 
+    private int countNearbyLeafSupports(BlockPos center) {
+        int count = 0;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                if (level().getBlockState(center.offset(dx, 0, dz)).is(BlockTags.LEAVES)) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
     private Vec3 findAdjacentLeafDirection(BlockPos support) {
-        int[][] directions = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        int oldX = (int) Math.round(leafDirection.x);
-        int oldZ = (int) Math.round(leafDirection.z);
+        int[][] directions = {
+            {1, 0}, {-1, 0}, {0, 1}, {0, -1},
+            {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
+        };
 
-        // Mantém a direção atual quando ainda há folhas à frente.
-        if (oldX != 0 || oldZ != 0) {
-            BlockPos ahead = support.offset(oldX, 0, oldZ);
-            if (level().getBlockState(ahead).is(BlockTags.LEAVES)
-                    && hasClearance(oldX * 0.30, 0, oldZ * 0.30)) {
-                return new Vec3(oldX, 0, oldZ);
+        Vec3 current = leafDirection.lengthSqr() > 0.001
+                ? leafDirection.normalize() : new Vec3(0, 0, 1);
+        Vec3 bestDirection = Vec3.ZERO;
+        double bestScore = Double.MAX_VALUE;
+
+        for (int[] d : directions) {
+            Vec3 candidate = new Vec3(d[0], 0, d[1]).normalize();
+            int stepX = d[0];
+            int stepZ = d[1];
+            BlockPos neighbor = support.offset(stepX, 0, stepZ);
+
+            if (!level().getBlockState(neighbor).is(BlockTags.LEAVES)) continue;
+
+            double moveX = candidate.x * 0.30;
+            double moveZ = candidate.z * 0.30;
+            if (!hasClearance(moveX, 0, moveZ)) continue;
+
+            // Menos folhas ao redor significa que o caminho está mais perto da borda.
+            int surroundingLeaves = countNearbyLeafSupports(neighbor);
+            double turnPenalty = 1.0 - current.dot(candidate);
+            double score = surroundingLeaves * 1.35 + turnPenalty * 2.4;
+
+            // Pequena preferência por continuar avançando, sem prender o macaco em um eixo.
+            score -= current.dot(candidate) * 0.35;
+
+            if (score < bestScore) {
+                bestScore = score;
+                bestDirection = candidate;
             }
         }
 
-        // Pode virar para qualquer lado da copa, sem ficar preso a um eixo.
-        int start = this.random.nextInt(directions.length);
-        for (int i = 0; i < directions.length; i++) {
-            int[] d = directions[(start + i) % directions.length];
-            BlockPos neighbor = support.offset(d[0], 0, d[1]);
-            if (level().getBlockState(neighbor).is(BlockTags.LEAVES)
-                    && hasClearance(d[0] * 0.30, 0, d[1] * 0.30)) {
-                return new Vec3(d[0], 0, d[1]);
-            }
-        }
-        return Vec3.ZERO;
+        if (bestDirection.lengthSqr() < 0.001) return Vec3.ZERO;
+
+        // Mistura a direção anterior com a nova para fazer curvas graduais, não caminhos em L.
+        Vec3 smoothed = current.scale(0.62).add(bestDirection.scale(0.38));
+        return smoothed.lengthSqr() < 0.001 ? bestDirection : smoothed.normalize();
     }
 
     private void updateLeafCrawling() {
@@ -316,47 +346,43 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         if (support == null) { setLeafMoving(false); return; }
 
-        // Escolhe a direcao uma unica vez.
-        // Nao procura outra direcao quando chega ao fim das folhas.
-        if (leafDirection.lengthSqr() < 0.001) {
-            double yaw = Math.toRadians(this.getYRot());
-            int dx = (int) Math.round(-Math.sin(yaw));
-            int dz = (int) Math.round(Math.cos(yaw));
+        // Recalcula o rumo periodicamente para explorar a copa e procurar suas bordas.
+        if (leafDirectionTimer > 0) leafDirectionTimer--;
+        if (leafDirection.lengthSqr() < 0.001 || leafDirectionTimer <= 0) {
+            Vec3 nextDirection = findAdjacentLeafDirection(support);
 
-            if (dx == 0 && dz == 0) {
-                dz = 1;
+            if (nextDirection.lengthSqr() > 0.001) {
+                leafDirection = nextDirection;
             }
-
-            leafDirection = new Vec3(dx, 0, dz);
+            leafDirectionTimer = 12;
         }
 
-        Vec3 nextDirection = findAdjacentLeafDirection(support);
-        if (nextDirection.lengthSqr() > 0.001) {
-            leafDirection = nextDirection;
-            float yaw = (float) (
-                    Math.atan2(-leafDirection.x, leafDirection.z)
-                    * 180.0 / Math.PI
-            );
-            this.setYRot(yaw);
+        if (leafDirection.lengthSqr() < 0.001) {
+            setLeafMoving(false);
+            return;
+        }
+
+        int dx = (int) Math.round(leafDirection.x);
+        int dz = (int) Math.round(leafDirection.z);
+        BlockPos ahead = support.offset(dx, 0, dz);
+
+        // Quando o rumo escolhido chega à última folha, continua para fora da copa.
+        if (!level().getBlockState(ahead).is(BlockTags.LEAVES)) {
+            leafClimbStartX = this.getX();
+            leafClimbStartZ = this.getZ();
+            leafClimbTargetY = support.getY() + 1.0;
+            leavingCanopyEdge = true;
+            leafClimbPhase = 1;
+            this.setWalkingUnderLeaves(true);
+            this.setNoGravity(true);
             setLeafMoving(true);
             return;
         }
 
-        // Sem folhas conectadas: tenta sair pela borda antes de subir.
-        int dx = (int) Math.round(leafDirection.x);
-        int dz = (int) Math.round(leafDirection.z);
-        if (dx == 0 && dz == 0) {
-            dx = 1;
-            leafDirection = new Vec3(1, 0, 0);
-        }
-
-        leafClimbStartX = this.getX();
-        leafClimbStartZ = this.getZ();
-        leafClimbTargetY = support.getY() + 1.0;
-        leavingCanopyEdge = true;
-        leafClimbPhase = 1;
-        this.setWalkingUnderLeaves(true);
-        this.setNoGravity(true);
+        float yaw = (float) (
+                Math.atan2(-leafDirection.x, leafDirection.z) * 180.0 / Math.PI
+        );
+        this.setYRot(yaw);
         setLeafMoving(true);
     }
 
