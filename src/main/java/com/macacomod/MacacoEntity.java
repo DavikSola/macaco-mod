@@ -403,6 +403,15 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return best;
     }
 
+    private boolean hasLeafAtNearbyHeight(BlockPos pos) {
+        for (int dy = -1; dy <= 1; dy++) {
+            if (level().getBlockState(pos.offset(0, dy, 0)).is(BlockTags.LEAVES)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void updateLeafCrawling() {
         BlockPos support = getLeafSupportAbove();
 
@@ -490,8 +499,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 support.getY(),
                 support.getZ() + 0.5 + forward.z * 1.35
         );
-        boolean leafAhead = level().getBlockState(nearAhead).is(BlockTags.LEAVES)
-                || level().getBlockState(farAhead).is(BlockTags.LEAVES);
+        boolean leafAhead = hasLeafAtNearbyHeight(nearAhead)
+                || hasLeafAtNearbyHeight(farAhead);
 
         // Ao detectar o fim lateral da copa, tenta sair por uma direção livre.
         if (!leafAhead) {
