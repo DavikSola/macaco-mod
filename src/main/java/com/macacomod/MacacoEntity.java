@@ -481,11 +481,35 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
     // Encosta o topo do corpo na face inferior das folhas, sem deixar meio bloco de vão.
     private void alignUnderCanopy(BlockPos support) {
+        // Alinhamento pontual ao entrar na copa. Não reposicionar a entidade
+        // continuamente: folhas em alturas diferentes causavam pequenos saltos.
         double targetY = support.getY() - getBbHeight() - 0.01;
-        if (Math.abs(getY() - targetY) > 0.035
-                && hasClearance(0, targetY - getY(), 0)) {
+        double difference = targetY - getY();
+        if (Math.abs(difference) > 0.08 && Math.abs(difference) < 0.35
+                && hasClearance(0, difference, 0)) {
             setPos(getX(), targetY, getZ());
+            setDeltaMovement(Vec3.ZERO);
         }
+    }
+
+    private void turnSmoothly(float targetYaw, float maxStep) {
+        float difference = (targetYaw - getYRot()) % 360.0F;
+        if (difference >= 180.0F) difference -= 360.0F;
+        if (difference < -180.0F) difference += 360.0F;
+        float step = Math.max(-maxStep, Math.min(maxStep, difference));
+        setYRot(getYRot() + step);
+    }
+
+    private boolean hasCanopySupportAt(double x, double z) {
+        double headY = getY() + getBbHeight() + 0.02;
+        for (double dy = -0.20; dy <= 0.60; dy += 0.20) {
+            BlockPos candidate = BlockPos.containing(x, headY + dy, z);
+            if (level().getBlockState(candidate).is(BlockTags.LEAVES)
+                    && isPartOfCanopy(candidate)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean hasLeafAtNearbyHeight(BlockPos pos) {
@@ -517,10 +541,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private void updateLeafCrawling() {
         BlockPos support = getLeafSupportAbove();
 
-        // Mantém o corpo colado à face inferior da copa durante o deslocamento.
-        if (support != null && leafClimbPhase == 0) {
-            alignUnderCanopy(support);
-        }
+        // A altura é ajustada somente ao entrar na copa. Durante a caminhada,
+        // manter o Y fixo evita tremores quando a copa tem folhas em níveis diferentes.
 
         // À noite, sair da parte inferior da copa é prioridade para alcançar um local de descanso.
         if (isNightTime() && leafClimbPhase == 0 && support != null) {
@@ -647,7 +669,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         float yaw = (float) (
                 Math.atan2(-leafDirection.x, leafDirection.z) * 180.0 / Math.PI
         );
-        this.setYRot(yaw);
+        turnSmoothly(yaw, 8.0F);
         setLeafMoving(true);
     }
 
@@ -756,7 +778,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         leafDirection = alternate;
                         edgeExitAttempts++;
                         float yaw = (float)(Math.atan2(-alternate.x, alternate.z) * 180.0 / Math.PI);
-                        setYRot(yaw);
+                        turnSmoothly(yaw, 8.0F);
                     } else {
                         // Sem saída direta: volta à exploração e tenta outra borda.
                         leafClimbPhase = 0;
@@ -800,7 +822,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (direction.lengthSqr() > 0.001 && hasClearance(dx, 0, dz)) {
                 this.setPos(this.getX() + dx, this.getY(), this.getZ() + dz);
                 float yaw = (float)(Math.atan2(-direction.x, direction.z) * 180.0 / Math.PI);
-                this.setYRot(yaw);
+                turnSmoothly(yaw, 8.0F);
             } else {
                 // Se o recuo estiver bloqueado, encerra a transição sem congelar o macaco.
                 leafClimbPhase = 0;
@@ -824,7 +846,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 // Mantém o rosto voltado para o tronco e sobe em passos verticais.
                 float climbYaw = (float)(Math.atan2(-trunkDirection.x,
                         trunkDirection.z) * 180.0 / Math.PI);
-                setYRot(climbYaw);
+                turnSmoothly(climbYaw, 10.0F);
 
                 if (hasClearance(0, 0.10, 0)) {
                     this.setPos(this.getX(), this.getY() + 0.10, this.getZ());
@@ -853,11 +875,19 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         if (this.isWalkingUnderLeaves()) {
             if (isLeafMoving() && leafDirection.lengthSqr() > 0.001) {
-                Vec3 movement = leafDirection.normalize().scale(0.13);
-                if (hasClearance(movement.x, movement.y, movement.z)) {
+                Vec3 movement = leafDirection.normalize().scale(0.075);
+                double nextX = getX() + movement.x;
+                double nextZ = getZ() + movement.z;
+
+                // Não ultrapassa a última folha: só avança se a próxima posição
+                // também estiver apoiada por uma copa contínua.
+                if (hasClearance(movement.x, 0, movement.z)
+                        && hasCanopySupportAt(nextX, nextZ)) {
                     this.move(MoverType.SELF, movement);
                 } else {
                     setLeafMoving(false);
+                    leafDirectionTimer = 0;
+                    this.setDeltaMovement(Vec3.ZERO);
                 }
             }
             this.setDeltaMovement(Vec3.ZERO);
@@ -904,7 +934,6 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
     @Override
     public void tick() {
-        this.setNoGravity(false);
         super.tick();
 
         updateSleep();
