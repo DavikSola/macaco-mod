@@ -199,8 +199,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         soundTimer = 200 + this.random.nextInt(401);
     }
-    // Só considera uma árvore escalável quando há pelo menos três troncos
-    // empilhados e uma copa de folhas acima do topo do tronco.
+    // A árvore precisa ter ao menos dois troncos empilhados e uma copa real
+    // acima deles. Folhas isoladas na lateral não qualificam a árvore.
     private boolean isQualifiedTree(BlockPos log) {
         if (!level().getBlockState(log).is(BlockTags.LOGS)) return false;
 
@@ -221,8 +221,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         if (topY - baseY + 1 < 2) return false;
 
-        // A copa precisa estar acima do tronco, não ao lado ou perto do chão.
+        // Exige folhas realmente acima do tronco e distribuídas como uma copa.
         int canopyLeaves = 0;
+        boolean leavesOverTrunk = false;
         for (int y = topY + 1; y <= topY + 4; y++) {
             for (int dx = -2; dx <= 2; dx++) {
                 for (int dz = -2; dz <= 2; dz++) {
@@ -231,11 +232,14 @@ public class MacacoEntity extends Animal implements GeoEntity {
                             log.getX() + dx, y, log.getZ() + dz
                     )).is(BlockTags.LEAVES)) {
                         canopyLeaves++;
+                        if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) {
+                            leavesOverTrunk = true;
+                        }
                     }
                 }
             }
         }
-        return canopyLeaves >= 3;
+        return canopyLeaves >= 3 && leavesOverTrunk;
     }
 
     private Vec3 getAdjacentLogDirection() {
@@ -257,10 +261,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
     }
 
     private BlockPos getLeafSupportAbove() {
-        // Não confunde uma copa distante com uma superfície para se pendurar.
-        // O macaco só entra no modo invertido quando já saiu do chão e há
-        // folhas imediatamente acima da cabeça.
-        if (sleepPhase != 0 || this.onGround()) {
+        // Só reconhece a parte inferior de uma copa quando o macaco está
+        // escalando uma árvore, já está pendurado ou está saindo pela borda.
+        // Isso evita ficar de cabeça para baixo ao simplesmente caminhar no chão.
+        boolean attachedToTree = isWalkingUnderLeaves()
+                || leafClimbPhase != 0
+                || (this.horizontalCollision && getAdjacentLogDirection() != null);
+        if (sleepPhase != 0 || (this.onGround() && !attachedToTree)) {
             return null;
         }
 
@@ -283,13 +290,34 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         this.getZ() + offset[1]
                 );
 
-                if (this.level().getBlockState(pos).is(BlockTags.LEAVES)) {
+                if (this.level().getBlockState(pos).is(BlockTags.LEAVES)
+                        && isPartOfCanopy(pos)) {
                     return pos;
                 }
             }
         }
 
         return null;
+    }
+
+    // Uma folha só conta como copa se houver continuidade ao redor dela.
+    // Isso distingue a parte inferior de uma copa de uma folha solitária.
+    private boolean isPartOfCanopy(BlockPos leaf) {
+        int neighboringLeaves = 0;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                boolean found = false;
+                for (int dy = -1; dy <= 1 && !found; dy++) {
+                    if (level().getBlockState(leaf.offset(dx, dy, dz))
+                            .is(BlockTags.LEAVES)) {
+                        found = true;
+                    }
+                }
+                if (found) neighboringLeaves++;
+            }
+        }
+        return neighboringLeaves >= 2;
     }
 
     // Verifica se o corpo inteiro cabe na posição antes de mover.
@@ -355,8 +383,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
             // Mantém o movimento fluido e evita ficar preso em pontas estreitas.
             // A borda recebe apenas uma preferência leve, sem obrigar o macaco
             // a abandonar a copa ou seguir sempre em linha reta.
+            // Prefere continuidade na direção atual e regiões com mais folhas,
+            // para atravessar a copa em vez de escolher pontas isoladas.
             double score = turnPenalty * 2.2
-                    + Math.abs(4 - surroundingLeaves) * 0.22
+                    - surroundingLeaves * 0.35
                     - current.dot(candidate) * 0.35;
 
             if (score < bestScore) {
@@ -441,14 +471,19 @@ public class MacacoEntity extends Animal implements GeoEntity {
             }
             leavingCanopyEdge = false;
             if (this.getY() >= leafClimbTargetY - 0.03) {
-                // Chegou acima da copa: volta à locomoção normal, com animação idle.
+                // Ao alcançar a altura da borda, procura outra seção de folhas
+                // acima da cabeça. Se encontrar, volta a andar pendurado e continua
+                // atravessando a copa; se não, encerra a escalada com segurança.
+                BlockPos nextCanopy = getLeafSupportAbove();
                 leafClimbPhase = 0;
                 leavingCanopyEdge = false;
-                this.setWalkingUnderLeaves(false);
-                this.setNoGravity(false);
-                setLeafMoving(false);
-                leafDirection = Vec3.ZERO;
+                this.setWalkingUnderLeaves(nextCanopy != null);
+                this.setNoGravity(nextCanopy != null);
+                setLeafMoving(nextCanopy != null);
                 leafDirectionTimer = 0;
+                if (nextCanopy == null) {
+                    leafDirection = Vec3.ZERO;
+                }
             }
             return;
         }
@@ -499,8 +534,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 support.getY(),
                 support.getZ() + 0.5 + forward.z * 1.35
         );
-        boolean leafAhead = hasLeafAtNearbyHeight(nearAhead)
-                || hasLeafAtNearbyHeight(farAhead);
+        // A folha próxima confirma que o caminho continua; folhas mais distantes
+        // não escondem uma borda real nem fazem o macaco atravessar um vão.
+        boolean leafAhead = hasLeafAtNearbyHeight(nearAhead);
 
         // Ao detectar o fim lateral da copa, tenta sair por uma direção livre.
         if (!leafAhead) {
