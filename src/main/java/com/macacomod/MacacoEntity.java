@@ -670,25 +670,29 @@ public class MacacoEntity extends Animal implements GeoEntity {
             return;
         }
 
-        // Verifica o caminho à frente em dois pontos. O primeiro permite
-        // atravessar a copa sem parar; o segundo identifica quando está chegando
-        // ao perímetro para procurar uma saída segura.
+        // Detecta a borda usando o suporte real embaixo da copa, na altura
+        // do corpo. Não basta encontrar qualquer folha em um bloco próximo:
+        // folhas laterais ou em outro nível não significam que a copa continua.
         Vec3 forward = leafDirection.normalize();
-        BlockPos nearAhead = BlockPos.containing(
-                support.getX() + 0.5 + forward.x * 0.85,
-                support.getY(),
-                support.getZ() + 0.5 + forward.z * 0.85
+        boolean supportNear = hasCanopySupportAt(
+                getX() + forward.x * 0.45,
+                getZ() + forward.z * 0.45
         );
-        BlockPos farAhead = BlockPos.containing(
-                support.getX() + 0.5 + forward.x * 1.45,
-                support.getY(),
-                support.getZ() + 0.5 + forward.z * 1.45
+        boolean supportMiddle = hasCanopySupportAt(
+                getX() + forward.x * 0.90,
+                getZ() + forward.z * 0.90
         );
-        boolean leafAhead = hasLeafAtNearbyHeight(nearAhead);
-        boolean leafFurtherAhead = hasLeafAtNearbyHeight(farAhead);
+        boolean supportFar = hasCanopySupportAt(
+                getX() + forward.x * 1.35,
+                getZ() + forward.z * 1.35
+        );
 
-        // Ao detectar o fim lateral da copa, tenta sair por uma direção livre.
-        if (!leafAhead || !leafFurtherAhead) {
+        // Só considera borda quando a copa realmente termina à frente em
+        // três verificações consecutivas. Isso evita sair antes da hora
+        // em copas irregulares ou com folhas em alturas diferentes.
+        boolean reachedEdge = !supportNear && !supportMiddle && !supportFar;
+
+        if (reachedEdge) {
             Vec3 exit = findClearCanopyExit();
             if (exit.lengthSqr() > 0.001) {
                 leafDirection = exit;
