@@ -728,17 +728,24 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         if (leafClimbPhase == 2) {
-            // Continua sobre a copa apenas se houver espaço livre.
-            Vec3 direction = leafDirection.normalize();
+            // Depois de subir pela borda, recua para a parte superior da copa.
+            Vec3 direction = leafDirection.lengthSqr() > 0.001
+                    ? leafDirection.normalize().scale(-1.0) : Vec3.ZERO;
             double dx = direction.x * 0.06;
             double dz = direction.z * 0.06;
 
-            if (hasClearance(dx, 0, dz)) {
+            if (direction.lengthSqr() > 0.001 && hasClearance(dx, 0, dz)) {
                 this.setPos(this.getX() + dx, this.getY(), this.getZ() + dz);
+                float yaw = (float)(Math.atan2(-direction.x, direction.z) * 180.0 / Math.PI);
+                this.setYRot(yaw);
             } else {
+                // Se o recuo estiver bloqueado, encerra a transição sem congelar o macaco.
                 leafClimbPhase = 0;
                 this.setWalkingUnderLeaves(false);
                 this.setNoGravity(false);
+                setLeafMoving(false);
+                leafDirection = Vec3.ZERO;
+                leafDirectionTimer = 0;
             }
 
             this.setDeltaMovement(Vec3.ZERO);
@@ -932,7 +939,7 @@ Vec3 logDirection = getAdjacentLogDirection();
                         return state.setAndContinue(SLEEP_END);
                     }
 
-                    // A subida pela borda e o avanço sobre o topo da copa usam RUN.
+                    // A subida pela borda e o recuo sobre o topo da copa usam RUN.
                     if (leafClimbPhase == 1 || leafClimbPhase == 2) {
                         return state.setAndContinue(RUN);
                     }
