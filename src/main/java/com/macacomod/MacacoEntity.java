@@ -49,19 +49,19 @@ public class MacacoEntity extends Animal implements GeoEntity {
             SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.BOOLEAN);
 
     private static final RawAnimation IDLE =
-            RawAnimation.begin().thenLoop("idle");
+            RawAnimation.begin().thenLoop("animation.macaco.idle");
 
     private static final RawAnimation RUN =
-            RawAnimation.begin().thenLoop("run");
+            RawAnimation.begin().thenLoop("animation.macaco.run");
 
     private static final RawAnimation JUMP =
-            RawAnimation.begin().thenPlay("jump");
+            RawAnimation.begin().thenPlay("animation.macaco.jump");
 
     private static final RawAnimation SLEEP =
-            RawAnimation.begin().thenLoop("sleep_hold");
+            RawAnimation.begin().thenLoop("animation.macaco.sleep_hold");
 
     private static final RawAnimation EATING =
-            RawAnimation.begin().thenPlay("eating");
+            RawAnimation.begin().thenPlay("animation.macaco.eating");
 
     private final AnimatableInstanceCache cache =
             GeckoLibUtil.createInstanceCache(this);
