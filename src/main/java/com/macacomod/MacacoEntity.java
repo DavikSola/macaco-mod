@@ -26,6 +26,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.entity.ai.goal.AvoidEntityGoal;
+import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.player.Player;
@@ -43,6 +45,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     MacacoEntity.class,
                     EntityDataSerializers.BOOLEAN
             );
+    private static final EntityDataAccessor<Boolean> MOVENDO_NAS_FOLHAS =
+            SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.BOOLEAN);
 
     private static final RawAnimation IDLE =
             RawAnimation.begin().thenLoop("idle");
@@ -95,15 +99,15 @@ public class MacacoEntity extends Animal implements GeoEntity {
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(ANDANDO_INVERTIDO, false);
+        builder.define(MOVENDO_NAS_FOLHAS, false);
     }
     @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
-
-        this.goalSelector.addGoal(
-                1,
-                new WaterAvoidingRandomStrollGoal(this, 1.4)
-        );
+        this.goalSelector.addGoal(1,
+                new AvoidEntityGoal<>(this, Player.class, 8.0F, 1.25, 1.6));
+        this.goalSelector.addGoal(2, new TreeClimbGoal());
+        this.goalSelector.addGoal(3, new WaterAvoidingRandomStrollGoal(this, 1.4));
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -124,46 +128,41 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return this.level().isDarkOutside();
     }
 
+    private boolean hasSolidSupportBelow() {
+        BlockPos supportPos = BlockPos.containing(getX(), getY() - 0.06, getZ());
+        return !level().getBlockState(supportPos)
+                .getCollisionShape(level(), supportPos).isEmpty();
+    }
+
     private void updateSleep() {
         boolean night = isNightTime();
+        boolean safeToSleep = hasSolidSupportBelow()
+                && !isWalkingUnderLeaves() && leafClimbPhase == 0
+                && !onClimbable();
 
-        if (night) {
-            if (sleepPhase == 0 || sleepPhase == 3) {
-                sleepPhase = 1;
-                sleepAnimationTicks = 0;
-            }
-        } else {
-            if (sleepPhase == 1 || sleepPhase == 2) {
-                sleepPhase = 3;
-                sleepAnimationTicks = 0;
-            }
+        if (sleepPhase == 0 && night && safeToSleep) {
+            sleepPhase = 1;
+            sleepAnimationTicks = 0;
+        } else if ((sleepPhase == 1 || sleepPhase == 2)
+                && (!night || !safeToSleep)) {
+            sleepPhase = 3;
+            sleepAnimationTicks = 0;
         }
 
         if (sleepPhase == 1 || sleepPhase == 3) {
             sleepAnimationTicks++;
-
             if (sleepAnimationTicks >= SLEEP_ANIMATION_TICKS) {
-                if (sleepPhase == 1) {
-                    sleepPhase = 2;
-                } else {
-                    sleepPhase = 0;
-                }
-
+                sleepPhase = sleepPhase == 1 ? 2 : 0;
                 sleepAnimationTicks = 0;
             }
         }
 
         boolean sleepingOrWaking = sleepPhase != 0;
-
-        // MantÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©m a gravidade sempre ativada.
-        this.setNoGravity(false);
-
-        // Desativa a IA durante o sono.
-        this.setNoAi(sleepingOrWaking);
-
+        setNoGravity(false);
+        setNoAi(sleepingOrWaking);
         if (sleepingOrWaking) {
-            // Impede que o macaco caminhe sozinho.
-            this.getNavigation().stop();
+            getNavigation().stop();
+            setLeafMoving(false);
         }
     }
 
@@ -286,6 +285,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         // Subida vertical iniciada na ultima folha.
         if (leafClimbPhase == 1) {
+            setLeafMoving(true);
             if (this.getY() >= leafClimbTargetY - 0.03) {
                 leafClimbPhase = 2;
                 this.setWalkingUnderLeaves(false);
@@ -295,6 +295,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         // Caminha sobre a parte superior na mesma direcao.
         if (leafClimbPhase == 2) {
+            setLeafMoving(true);
             double dx = this.getX() - leafClimbStartX;
             double dz = this.getZ() - leafClimbStartZ;
             double distance = Math.sqrt(dx * dx + dz * dz);
@@ -308,7 +309,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             return;
         }
 
-        if (support == null) return;
+        if (support == null) { setLeafMoving(false); return; }
 
         // Escolhe a direcao uma unica vez.
         // Nao procura outra direcao quando chega ao fim das folhas.
@@ -349,46 +350,70 @@ public class MacacoEntity extends Animal implements GeoEntity {
         );
 
         this.setYRot(yaw);
+        leafDirectionTimer = (leafDirectionTimer + 1) % 50;
+        setLeafMoving(leafDirectionTimer < 32);
     }
 
-    private void seekNearbyTree() {
-        if (!this.onGround() || this.getNavigation().isInProgress()) {
-            return;
+    private class TreeClimbGoal extends Goal {
+        private BlockPos targetLog;
+        private double targetX, targetZ;
+        private int cooldown;
+
+        TreeClimbGoal() {
+            setFlags(java.util.EnumSet.of(Goal.Flag.MOVE));
         }
 
-        BlockPos origin = this.blockPosition();
-        BlockPos bestLog = null;
-        double bestDistance = Double.MAX_VALUE;
-
-        for (BlockPos pos : BlockPos.betweenClosed(
-                origin.offset(-8, -2, -8),
-                origin.offset(8, 5, 8))) {
-
-            if (!this.level().getBlockState(pos).is(BlockTags.LOGS)) {
-                continue;
+        @Override
+        public boolean canUse() {
+            if (cooldown > 0) { cooldown--; return false; }
+            if (level().isClientSide() || sleepPhase != 0 || !onGround()
+                    || isWalkingUnderLeaves() || leafClimbPhase != 0
+                    || getNavigation().isInProgress()) return false;
+            BlockPos origin = blockPosition();
+            BlockPos best = null;
+            double bestDistance = 100.0;
+            for (BlockPos pos : BlockPos.betweenClosed(
+                    origin.offset(-8, -2, -8), origin.offset(8, 10, 8))) {
+                if (!level().getBlockState(pos).is(BlockTags.LOGS)) continue;
+                double distance = distanceToSqr(pos.getX()+0.5, pos.getY()+0.5, pos.getZ()+0.5);
+                if (distance > 4.0 && distance < bestDistance) {
+                    bestDistance = distance;
+                    best = pos.immutable();
+                }
             }
-
-            double distance = this.distanceToSqr(
-                    pos.getX() + 0.5,
-                    pos.getY() + 0.5,
-                    pos.getZ() + 0.5
-            );
-
-            if (distance < bestDistance) {
-                bestDistance = distance;
-                bestLog = pos.immutable();
+            if (best == null) { cooldown = 35; return false; }
+            targetLog = best;
+            double dx = getX() - (best.getX()+0.5);
+            double dz = getZ() - (best.getZ()+0.5);
+            if (Math.abs(dx) >= Math.abs(dz)) {
+                targetX = best.getX()+0.5+(dx >= 0 ? 1.15 : -1.15);
+                targetZ = best.getZ()+0.5;
+            } else {
+                targetX = best.getX()+0.5;
+                targetZ = best.getZ()+0.5+(dz >= 0 ? 1.15 : -1.15);
             }
+            return true;
         }
 
-        if (bestLog != null) {
-            this.getNavigation().moveTo(
-                    bestLog.getX() + 1.5,
-                    bestLog.getY(),
-                    bestLog.getZ() + 0.5,
-                    1.25
-            );
+        @Override
+        public boolean canContinueToUse() {
+            return targetLog != null && sleepPhase == 0 && !isWalkingUnderLeaves()
+                    && leafClimbPhase == 0 && getNavigation().isInProgress()
+                    && distanceToSqr(targetX, getY(), targetZ) < 196.0;
+        }
+
+        @Override
+        public void start() {
+            getNavigation().moveTo(targetX, targetLog.getY(), targetZ, 1.25);
+        }
+
+        @Override
+        public void stop() {
+            targetLog = null;
+            cooldown = 45 + random.nextInt(55);
         }
     }
+
     @Override
     public boolean onClimbable() {
         return this.isWalkingUnderLeaves()
@@ -428,11 +453,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         if (this.isWalkingUnderLeaves()) {
-            if (leafDirection.lengthSqr() > 0.001) {
+            if (isLeafMoving() && leafDirection.lengthSqr() > 0.001) {
                 Vec3 movement = leafDirection.normalize().scale(0.06);
                 this.move(MoverType.SELF, movement);
             }
-
             this.setDeltaMovement(Vec3.ZERO);
             return;
         }
@@ -503,16 +527,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 sleepPhase == 0 &&
                 (this.isWalkingUnderLeaves() || leafClimbPhase == 1)
         );
-if (!this.level().isClientSide() && sleepPhase == 0
-                && !this.isWalkingUnderLeaves() && leafClimbPhase == 0) {
-            if (treeSearchTimer > 0) {
-                treeSearchTimer--;
-            } else {
-                seekNearbyTree();
-                treeSearchTimer = 40;
-            }
-        }
-        Vec3 logDirection = getAdjacentLogDirection();
+Vec3 logDirection = getAdjacentLogDirection();
         if (logDirection != null) {
             float yaw = (float)(Math.atan2(-logDirection.x, logDirection.z) * 180.0 / Math.PI);
             this.setYRot(yaw);
@@ -599,6 +614,9 @@ if (!this.level().isClientSide() && sleepPhase == 0
                         return state.setAndContinue(SLEEP_END);
                     }
 
+                    if (this.isWalkingUnderLeaves()) {
+                        return state.setAndContinue(isLeafMoving() ? RUN : IDLE);
+                    }
                     if (leafClimbPhase != 0 || this.onClimbable()) {
                         return state.setAndContinue(RUN);
                     }
@@ -629,6 +647,14 @@ if (!this.level().isClientSide() && sleepPhase == 0
 
     public void setWalkingUnderLeaves(boolean value) {
         this.entityData.set(ANDANDO_INVERTIDO, value);
+    }
+
+    public boolean isLeafMoving() {
+        return this.entityData.get(MOVENDO_NAS_FOLHAS);
+    }
+
+    private void setLeafMoving(boolean value) {
+        this.entityData.set(MOVENDO_NAS_FOLHAS, value);
     }
     public boolean isSleepingForTexture() {
         return sleepPhase != 0;
