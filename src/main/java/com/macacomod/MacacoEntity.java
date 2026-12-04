@@ -678,7 +678,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     setLeafMoving(true);
                     leafDirectionTimer = 0;
                 } else {
-                    leafClimbTargetY += 0.20;
+                    // A subida avança 0.10 por tick em travel(); aumentar o
+                    // alvo mais que isso fazia o destino fugir e impedia
+                    // a busca por um ponto de pouso de terminar.
+                    leafClimbTargetY += 0.10;
                 }
             }
             return;
