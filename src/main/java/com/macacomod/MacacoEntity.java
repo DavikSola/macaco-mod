@@ -393,11 +393,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
             double forwardAlignment = current.dot(candidate);
             double turnPenalty = 1.0 - forwardAlignment;
 
-            // A continuidade evita mudanças bruscas; menos folhas ao redor
-            // favorecem caminhos que levam até a borda.
-            double score = turnPenalty * 1.35
-                    + surroundingLeaves * 0.30
-                    - forwardAlignment * 1.10;
+            // Procura uma rota contínua pela copa, favorecendo gradualmente
+            // regiões menos densas. Isso conduz o macaco até o perímetro,
+            // sem fazê-lo escolher uma folha isolada ou virar a cada instante.
+            double edgePreference = (8 - surroundingLeaves);
+            double score = turnPenalty * 1.8
+                    - forwardAlignment * 1.4
+                    - edgePreference * 0.22;
 
             if (score < bestScore) {
                 bestScore = score;
@@ -619,7 +621,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (nextDirection.lengthSqr() > 0.001) {
                 leafDirection = nextDirection;
             }
-            leafDirectionTimer = 6;
+            // Mantém o rumo por tempo suficiente para atravessar a copa,
+            // em vez de recalcular a direção e balançar de um lado para o outro.
+            leafDirectionTimer = 18;
         }
 
         if (leafDirection.lengthSqr() < 0.001) {
@@ -627,24 +631,25 @@ public class MacacoEntity extends Animal implements GeoEntity {
             return;
         }
 
-        // Detecta a borda olhando adiante pela direção real, inclusive em diagonais.
+        // Verifica o caminho à frente em dois pontos. O primeiro permite
+        // atravessar a copa sem parar; o segundo identifica quando está chegando
+        // ao perímetro para procurar uma saída segura.
         Vec3 forward = leafDirection.normalize();
         BlockPos nearAhead = BlockPos.containing(
-                support.getX() + 0.5 + forward.x * 0.75,
+                support.getX() + 0.5 + forward.x * 0.85,
                 support.getY(),
-                support.getZ() + 0.5 + forward.z * 0.75
+                support.getZ() + 0.5 + forward.z * 0.85
         );
         BlockPos farAhead = BlockPos.containing(
-                support.getX() + 0.5 + forward.x * 1.35,
+                support.getX() + 0.5 + forward.x * 1.45,
                 support.getY(),
-                support.getZ() + 0.5 + forward.z * 1.35
+                support.getZ() + 0.5 + forward.z * 1.45
         );
-        // A folha próxima confirma que o caminho continua; folhas mais distantes
-        // não escondem uma borda real nem fazem o macaco atravessar um vão.
         boolean leafAhead = hasLeafAtNearbyHeight(nearAhead);
+        boolean leafFurtherAhead = hasLeafAtNearbyHeight(farAhead);
 
         // Ao detectar o fim lateral da copa, tenta sair por uma direção livre.
-        if (!leafAhead) {
+        if (!leafAhead || !leafFurtherAhead) {
             Vec3 exit = findClearCanopyExit();
             if (exit.lengthSqr() > 0.001) {
                 leafDirection = exit;
