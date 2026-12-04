@@ -57,14 +57,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private static final RawAnimation JUMP =
             RawAnimation.begin().thenPlay("jump");
 
-    private static final RawAnimation SLEEP_START =
-            RawAnimation.begin().thenPlay("sleep_start");
+    private static final RawAnimation SLEEP =
+            RawAnimation.begin().thenLoop("sleep");
 
-    private static final RawAnimation SLEEP_HOLD =
-            RawAnimation.begin().thenLoop("sleep_hold");
-
-    private static final RawAnimation SLEEP_END =
-            RawAnimation.begin().thenPlay("sleep_end");
+    private static final RawAnimation EATING =
+            RawAnimation.begin().thenPlay("eating");
 
     private final AnimatableInstanceCache cache =
             GeckoLibUtil.createInstanceCache(this);
@@ -293,6 +290,14 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         headY + height,
                         this.getZ() + offset[1]
                 );
+
+                // Folhas próximas ao chão nunca contam como copa.
+                int feetBlockY = BlockPos.containing(
+                        this.getX(), this.getY(), this.getZ()
+                ).getY();
+                if (pos.getY() < feetBlockY + 2) {
+                    continue;
+                }
 
                 if (this.level().getBlockState(pos).is(BlockTags.LEAVES)
                         && isPartOfCanopy(pos)) {
@@ -804,7 +809,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         if (stack.is(Items.COCOA_BEANS)
                 && eatingParticleTicks <= 0) {
 
-            eatingParticleTicks = 10;
+            eatingParticleTicks = 90;
             crumbTimer = 0;
 
             if (!this.level().isClientSide()) {
@@ -927,16 +932,12 @@ Vec3 logDirection = getAdjacentLogDirection();
         controllers.add(
                 new AnimationController<>("macaco_controller", state -> {
 
-                    if (sleepPhase == 1) {
-                        return state.setAndContinue(SLEEP_START);
+                    if (sleepPhase != 0) {
+                        return state.setAndContinue(SLEEP);
                     }
 
-                    if (sleepPhase == 2) {
-                        return state.setAndContinue(SLEEP_HOLD);
-                    }
-
-                    if (sleepPhase == 3) {
-                        return state.setAndContinue(SLEEP_END);
+                    if (eatingParticleTicks > 0) {
+                        return state.setAndContinue(EATING);
                     }
 
                     // A subida pela borda e o recuo sobre o topo da copa usam RUN.
