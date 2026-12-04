@@ -221,25 +221,27 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         if (topY - baseY + 1 < 2) return false;
 
-        // Exige folhas realmente acima do tronco e distribuídas como uma copa.
+        // Busca uma copa maior e mais alta: árvores naturais variam bastante
+        // no formato e nem sempre têm folhas imediatamente junto ao tronco.
         int canopyLeaves = 0;
-        boolean leavesOverTrunk = false;
-        for (int y = topY + 1; y <= topY + 4; y++) {
-            for (int dx = -2; dx <= 2; dx++) {
-                for (int dz = -2; dz <= 2; dz++) {
-                    if (Math.abs(dx) + Math.abs(dz) > 3) continue;
+        boolean leavesAboveTrunk = false;
+        for (int y = topY + 1; y <= topY + 7; y++) {
+            for (int dx = -4; dx <= 4; dx++) {
+                for (int dz = -4; dz <= 4; dz++) {
+                    if (Math.abs(dx) + Math.abs(dz) > 6) continue;
                     if (level().getBlockState(new BlockPos(
                             log.getX() + dx, y, log.getZ() + dz
                     )).is(BlockTags.LEAVES)) {
                         canopyLeaves++;
-                        if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) {
-                            leavesOverTrunk = true;
+                        if (Math.abs(dx) <= 2 && Math.abs(dz) <= 2) {
+                            leavesAboveTrunk = true;
                         }
                     }
                 }
             }
         }
-        return canopyLeaves >= 3 && leavesOverTrunk;
+        // Duas folhas já podem confirmar uma copa pequena ou irregular.
+        return canopyLeaves >= 2 && leavesAboveTrunk;
     }
 
     private Vec3 getAdjacentLogDirection() {
@@ -584,9 +586,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     || isWalkingUnderLeaves() || leafClimbPhase != 0) return false;
             BlockPos origin = blockPosition();
             BlockPos best = null;
-            double bestDistance = 100.0;
+            double bestDistance = 576.0;
+            // Amplia a procura para árvores próximas, inclusive copas altas.
             for (BlockPos pos : BlockPos.betweenClosed(
-                    origin.offset(-12, -2, -12), origin.offset(12, 16, 12))) {
+                    origin.offset(-16, -4, -16), origin.offset(16, 24, 16))) {
                 if (!level().getBlockState(pos).is(BlockTags.LOGS)
                         || !isQualifiedTree(pos)) continue;
                 double distance = distanceToSqr(pos.getX()+0.5, pos.getY()+0.5, pos.getZ()+0.5);
