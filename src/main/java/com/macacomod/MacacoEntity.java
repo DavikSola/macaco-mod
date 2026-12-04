@@ -857,9 +857,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         if (leafClimbPhase == 2) {
-            // Depois de subir pela borda, recua para a parte superior da copa.
+            // Depois de subir pela borda, avança para a parte superior
+            // pelo mesmo lado que foi verificado como livre.
             Vec3 direction = leafDirection.lengthSqr() > 0.001
-                    ? leafDirection.normalize().scale(-1.0) : Vec3.ZERO;
+                    ? leafDirection.normalize() : Vec3.ZERO;
             double dx = direction.x * 0.06;
             double dz = direction.z * 0.06;
 
@@ -1136,9 +1137,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         return state.setAndContinue(EATING);
                     }
 
-                    // A subida pela borda e o recuo sobre o topo da copa usam RUN.
+                    // Mantém IDLE durante a transição cuidadosa pela borda e pouso no topo.
                     if (leafClimbPhase == 1 || leafClimbPhase == 2) {
-                        return state.setAndContinue(RUN);
+                        return state.setAndContinue(IDLE);
                     }
 
                     if (this.isWalkingUnderLeaves()) {
