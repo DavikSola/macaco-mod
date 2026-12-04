@@ -481,17 +481,56 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return best;
     }
 
-    // Encosta o topo do corpo na face inferior das folhas, sem deixar meio bloco de vão.
-    private void alignUnderCanopy(BlockPos support) {
-        // Alinhamento pontual ao entrar na copa. Não reposicionar a entidade
-        // continuamente: folhas em alturas diferentes causavam pequenos saltos.
-        double targetY = support.getY() - getBbHeight() - 0.01;
-        double difference = targetY - getY();
-        if (Math.abs(difference) > 0.03 && Math.abs(difference) <= 0.65
-                && hasClearance(0, difference, 0)) {
-            setPos(getX(), targetY, getZ());
-            setDeltaMovement(Vec3.ZERO);
+    // Procura uma folha da copa alcançável e calcula a posição EXATA
+    // embaixo dela. A busca inclui folhas à frente/lado do tronco, não só
+    // folhas diretamente sobre a cabeça do macaco.
+    private BlockPos findCanopyEntrySupport() {
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                for (int dy = 0; dy <= 4; dy++) {
+                    BlockPos leaf = BlockPos.containing(getX(), getY(), getZ())
+                            .offset(dx, dy + 1, dz);
+                    if (!level().getBlockState(leaf).is(BlockTags.LEAVES)
+                            || !isPartOfCanopy(leaf)) continue;
+
+                    double targetX = leaf.getX() + 0.5;
+                    double targetY = leaf.getY() - getBbHeight() - 0.01;
+                    double targetZ = leaf.getZ() + 0.5;
+                    double mx = targetX - getX();
+                    double my = targetY - getY();
+                    double mz = targetZ - getZ();
+                    if (Math.abs(mx) > 1.25 || Math.abs(mz) > 1.25
+                            || Math.abs(my) > 1.60
+                            || !hasClearance(mx, my, mz)) continue;
+
+                    double score = mx * mx + mz * mz + my * my * 0.7;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = leaf;
+                    }
+                }
+            }
         }
+        return best;
+    }
+
+    // Centraliza o macaco sob a folha e encosta o topo do corpo na copa.
+    private boolean alignUnderCanopy(BlockPos support) {
+        double targetX = support.getX() + 0.5;
+        double targetY = support.getY() - getBbHeight() - 0.01;
+        double targetZ = support.getZ() + 0.5;
+        double dx = targetX - getX();
+        double dy = targetY - getY();
+        double dz = targetZ - getZ();
+        if (Math.abs(dx) > 1.25 || Math.abs(dy) > 1.60
+                || Math.abs(dz) > 1.25 || !hasClearance(dx, dy, dz)) {
+            return false;
+        }
+        setPos(targetX, targetY, targetZ);
+        setDeltaMovement(Vec3.ZERO);
+        return true;
     }
 
     private void turnSmoothly(float targetYaw, float maxStep) {
@@ -845,10 +884,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
         if (autoClimbingTree) {
             // A copa tem prioridade sobre a detecção lateral do tronco.
             // Isso impede que o macaco abandone a escalada antes de alcançar as folhas.
-            BlockPos canopySupport = getLeafSupportAbove();
-            if (canopySupport != null) {
+            BlockPos canopySupport = findCanopyEntrySupport();
+            if (canopySupport != null && alignUnderCanopy(canopySupport)) {
                 autoClimbingTree = false;
-                alignUnderCanopy(canopySupport);
                 setWalkingUnderLeaves(true);
                 setNoGravity(true);
                 setLeafMoving(true);
@@ -895,10 +933,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 }
 
                 // A subida bloqueou: tenta localizar folhas próximas da copa.
-                canopySupport = getLeafSupportAbove();
-                if (canopySupport != null) {
+                canopySupport = findCanopyEntrySupport();
+                if (canopySupport != null && alignUnderCanopy(canopySupport)) {
                     autoClimbingTree = false;
-                    alignUnderCanopy(canopySupport);
                     setWalkingUnderLeaves(true);
                     setNoGravity(true);
                     setLeafMoving(true);
