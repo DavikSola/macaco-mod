@@ -1,7 +1,7 @@
 {
   "format_version": "1.8.0",
   "animations": {
-    "look_at_player": {
+    "animation.macaco.look_at_player": {
       "animation_length": 1,
       "loop": true,
       "bones": {
@@ -25,7 +25,7 @@
         }
       }
     },
-    "run": {
+    "animation.macaco.run": {
       "loop": true,
       "animation_length": 1.5,
       "bones": {
@@ -680,7 +680,7 @@
         }
       }
     },
-    "jump": {
+    "animation.macaco.jump": {
       "loop": true,
       "animation_length": 1.9583,
       "bones": {
@@ -1256,7 +1256,7 @@
         }
       }
     },
-    "eating": {
+    "animation.macaco.eating": {
       "loop": false,
       "animation_length": 4.4167,
       "bones": {
@@ -2202,7 +2202,7 @@
         }
       }
     },
-    "idle": {
+    "animation.macaco.idle": {
       "loop": true,
       "animation_length": 1.5,
       "bones": {
@@ -2418,7 +2418,7 @@
         }
       }
     },
-    "sleep": {
+    "animation.macaco.sleep": {
       "loop": true,
       "animation_length": 3.5417,
       "bones": {
@@ -3368,7 +3368,7 @@
         }
       }
     },
-    "sleep_start": {
+    "animation.macaco.sleep_start": {
       "loop": false,
       "animation_length": 1.77085,
       "bones": {
@@ -4213,7 +4213,7 @@
         }
       }
     },
-    "sleep_hold": {
+    "animation.macaco.sleep_hold": {
       "loop": true,
       "animation_length": 1,
       "bones": {
@@ -4645,7 +4645,7 @@
         }
       }
     },
-    "sleep_end": {
+    "animation.macaco.sleep_end": {
       "loop": false,
       "animation_length": 1.77085,
       "bones": {
