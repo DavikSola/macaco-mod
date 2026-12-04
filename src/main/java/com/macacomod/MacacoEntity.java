@@ -47,6 +47,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
             );
     private static final EntityDataAccessor<Boolean> MOVENDO_NAS_FOLHAS =
             SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> ESCALANDO_LATERAL =
+            SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.BOOLEAN);
 
     private static final RawAnimation IDLE =
             RawAnimation.begin().thenLoop("animation.macaco.idle");
@@ -106,6 +108,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         super.defineSynchedData(builder);
         builder.define(ANDANDO_INVERTIDO, false);
         builder.define(MOVENDO_NAS_FOLHAS, false);
+        builder.define(ESCALANDO_LATERAL, false);
     }
     @Override
     protected void registerGoals() {
@@ -762,9 +765,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
         // Primeiro contorna a borda da copa; depois sobe fora das folhas.
         if (leafClimbPhase == 1) {
             setLeafMoving(true);
-            if (leavingCanopyEdge && getLeafSupportAbove() != null) {
-                return;
-            }
+            // Inicia a subida ainda com uma folha da copa por perto,
+            // mas deixa o macaco ereto antes de avançar pela lateral.
+            setWalkingUnderLeaves(false);
             leavingCanopyEdge = false;
             if (this.getY() >= leafClimbTargetY - 0.03) {
                 // Antes de finalizar a subida, procura folhas e espaço livre
@@ -773,7 +776,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 if (findTopLandingBehind()) {
                     leafClimbPhase = 2;
                     leavingCanopyEdge = false;
-                    this.setWalkingUnderLeaves(true);
+                    setClimbingLeafWall(false);
+                    this.setWalkingUnderLeaves(false);
                     this.setNoGravity(true);
                     setLeafMoving(true);
                     leafDirectionTimer = 0;
@@ -1025,6 +1029,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             }
 
             if (wall != null) {
+                setClimbingLeafWall(true);
                 double sideOffset = 0.5 + this.getBbWidth() * 0.5 + 0.025;
                 double wallX = wall.getX() + 0.5 + outward.x * sideOffset;
                 double wallZ = wall.getZ() + 0.5 + outward.z * sideOffset;
@@ -1057,6 +1062,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     }
                 }
             } else {
+                setClimbingLeafWall(false);
                 // Sem folhas ao lado, não continua subindo flutuando.
                 Vec3 alternate = findClearCanopyExit();
                 if (alternate.lengthSqr() > 0.001) {
@@ -1075,6 +1081,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         if (leafClimbPhase == 2) {
+            setClimbingLeafWall(false);
             // Recuo controlado até o ponto seguro localizado atrás da borda.
             if (!hasLeafLandingTarget) {
                 hasLeafLandingTarget = findTopLandingBehind();
@@ -1419,6 +1426,14 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
     public boolean isWalkingUnderLeaves() {
         return this.entityData.get(ANDANDO_INVERTIDO);
+    }
+
+    public boolean isClimbingLeafWall() {
+        return this.entityData.get(ESCALANDO_LATERAL);
+    }
+
+    private void setClimbingLeafWall(boolean value) {
+        this.entityData.set(ESCALANDO_LATERAL, value);
     }
 
     public void setWalkingUnderLeaves(boolean value) {
