@@ -584,23 +584,52 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return getY() + (countVerticalCanopyLeaves(support) >= 2 ? 3.0 : 2.0);
     }
 
-    // Encontra a parede lateral de folhas que o macaco deve escalar.
-    // A direção aponta da parede para fora, mantendo o corpo encostado nela.
+    // Procura a parede numa área maior ao redor do macaco.
+    // A busca em profundidade, lateral e altura evita perder a borda em copas irregulares.
     private BlockPos findLeafWallAnchor(Vec3 outward) {
         if (outward.lengthSqr() < 0.001) return null;
         Vec3 dir = outward.normalize();
-        for (int dy = -1; dy <= 2; dy++) {
-            BlockPos candidate = BlockPos.containing(
-                    getX() - dir.x * 0.55,
-                    getY() + dy,
-                    getZ() - dir.z * 0.55
-            );
-            if (level().getBlockState(candidate).is(BlockTags.LEAVES)
-                    && isPartOfCanopy(candidate)) {
-                return candidate;
+        Vec3 side = new Vec3(-dir.z, 0, dir.x);
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
+
+        for (double depth : new double[]{0.40, 0.60, 0.80}) {
+            for (double lateral : new double[]{-0.40, 0.0, 0.40}) {
+                for (int dy = -2; dy <= 3; dy++) {
+                    BlockPos candidate = BlockPos.containing(
+                            getX() - dir.x * depth + side.x * lateral,
+                            getY() + dy,
+                            getZ() - dir.z * depth + side.z * lateral
+                    );
+                    if (!level().getBlockState(candidate).is(BlockTags.LEAVES)
+                            || !isPartOfCanopy(candidate)) {
+                        continue;
+                    }
+
+                    double score = Math.abs(depth - 0.60)
+                            + Math.abs(lateral) * 1.2 + Math.abs(dy) * 0.18;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = candidate;
+                    }
+                }
             }
         }
-        return null;
+        return best;
+    }
+
+    // Verifica a subida em vários pontos, não apenas no próximo movimento.
+    // A checagem é refeita a cada tick, então mudanças de blocos são percebidas imediatamente.
+    private boolean hasClearClimbPath(double correctionX, double correctionZ, double stepY) {
+        double checkHeight = Math.max(0.08, stepY) + 0.16;
+        for (int i = 1; i <= 5; i++) {
+            double fraction = (double) i / 5.0;
+            if (!hasClearance(correctionX * fraction,
+                    checkHeight * fraction, correctionZ * fraction)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // Reavalia as oito direções ao redor do macaco durante a subida.
@@ -631,9 +660,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 correctionZ = correctionZ / length * 0.035;
             }
 
-            if (!hasClearance(correctionX, 0.08, correctionZ)) continue;
-            // Também confirma que o espaço imediatamente acima continua livre.
-            if (!hasClearance(0, 0.16, 0)) continue;
+            if (!hasClearClimbPath(correctionX, correctionZ, 0.08)) continue;
 
             double score = (1.0 - current.dot(candidate)) * 2.0
                     + Math.sqrt((targetX - getX()) * (targetX - getX())
@@ -983,8 +1010,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     testX = testX / testLength * 0.035;
                     testZ = testZ / testLength * 0.035;
                 }
-                currentRouteClear = hasClearance(testX, 0.08, testZ)
-                        && hasClearance(0, 0.16, 0);
+                currentRouteClear = hasClearClimbPath(testX, testZ, 0.08);
             }
             if (!currentRouteClear) {
                 Vec3 alternateWallDirection = findDynamicLeafWallDirection();
@@ -1013,7 +1039,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 }
                 double nextY = Math.min(this.getY() + 0.08, leafClimbTargetY);
                 double stepY = nextY - this.getY();
-                if (stepY > 0 && hasClearance(correctionX, stepY, correctionZ)) {
+                if (stepY > 0
+                        && hasClearClimbPath(correctionX, correctionZ, stepY)) {
                     this.setPos(this.getX() + correctionX, nextY, this.getZ() + correctionZ);
                 } else {
                     // Se a parede terminou ou ficou bloqueada, procura outra borda.
