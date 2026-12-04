@@ -524,7 +524,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return best;
     }
 
-    // Centraliza o macaco sob a folha e encosta o topo do corpo na copa.
+    // Aproxima-se da folha em passos pequenos; nunca teleporta para a copa.
+    // Retorna true somente quando já está encostado no ponto de entrada.
     private boolean alignUnderCanopy(BlockPos support) {
         double targetX = support.getX() + 0.5;
         double targetY = support.getY() - getBbHeight() - 0.01;
@@ -532,13 +533,42 @@ public class MacacoEntity extends Animal implements GeoEntity {
         double dx = targetX - getX();
         double dy = targetY - getY();
         double dz = targetZ - getZ();
+        double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+        if (distance <= 0.12) {
+            setDeltaMovement(Vec3.ZERO);
+            return true;
+        }
         if (Math.abs(dx) > 1.25 || Math.abs(dy) > 1.60
-                || Math.abs(dz) > 1.25 || !hasClearance(dx, dy, dz)) {
+                || Math.abs(dz) > 1.25) {
             return false;
         }
-        setPos(targetX, targetY, targetZ);
+
+        double step = Math.min(0.075, distance);
+        double mx = dx / distance * step;
+        double my = dy / distance * step;
+        double mz = dz / distance * step;
+        if (!hasClearance(mx, my, mz)) return false;
+
+        setPos(getX() + mx, getY() + my, getZ() + mz);
         setDeltaMovement(Vec3.ZERO);
-        return true;
+        return false;
+    }
+
+    // Abandona uma borda sem saída. A gravidade leva o macaco para baixo;
+    // depois a IA pode procurar outra árvore ou outro lado da mesma copa.
+    private void dropAndRetryTree() {
+        leafClimbPhase = 0;
+        hasLeafLandingTarget = false;
+        autoClimbingTree = false;
+        leavingCanopyEdge = false;
+        setWalkingUnderLeaves(false);
+        setClimbingLeafWall(false);
+        setLeafMoving(false);
+        leafDirection = Vec3.ZERO;
+        leafDirectionTimer = 0;
+        setNoGravity(false);
+        setDeltaMovement(0.0, -0.12, 0.0);
     }
 
     private void turnSmoothly(float targetYaw, float maxStep) {
@@ -859,10 +889,16 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 setLeafMoving(true);
                 return;
             }
-            // Saída bloqueada: muda o rumo e procura outra borda.
-            leafDirection = Vec3.ZERO;
-            leafDirectionTimer = 0;
-            setLeafMoving(false);
+            // Esta direção terminou. Continua pela copa procurando outro canto;
+            // só cai se não existir nenhuma rota apoiada pelas folhas.
+            Vec3 alternate = findAdjacentLeafDirection(support);
+            if (alternate.lengthSqr() > 0.001) {
+                leafDirection = alternate;
+                leafDirectionTimer = 18;
+                setLeafMoving(true);
+            } else {
+                dropAndRetryTree();
+            }
             return;
         }
 
@@ -1031,14 +1067,12 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         edgeExitAttempts = 0;
                         setWalkingUnderLeaves(false);
                     } else {
-                        leafClimbPhase = 0;
-                        this.setNoGravity(false);
-                        setLeafMoving(false);
+                        dropAndRetryTree();
                     }
                 }
             } else {
                 setClimbingLeafWall(false);
-                // Sem folhas ao lado, não continua subindo flutuando.
+                // Sem parede e sem saída livre: cai naturalmente e tenta outro local.
                 Vec3 alternate = findClearCanopyExit();
                 if (alternate.lengthSqr() > 0.001) {
                     leafDirection = alternate;
@@ -1046,9 +1080,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     edgeExitAttempts = 0;
                     setWalkingUnderLeaves(true);
                 } else {
-                    leafClimbPhase = 0;
-                    this.setNoGravity(false);
-                    setLeafMoving(false);
+                    dropAndRetryTree();
                 }
             }
             this.setDeltaMovement(Vec3.ZERO);
@@ -1116,16 +1148,20 @@ public class MacacoEntity extends Animal implements GeoEntity {
             // A copa tem prioridade sobre a detecção lateral do tronco.
             // Isso impede que o macaco abandone a escalada antes de alcançar as folhas.
             BlockPos canopySupport = findCanopyEntrySupport();
-            if (canopySupport != null && alignUnderCanopy(canopySupport)) {
-                autoClimbingTree = false;
-                setWalkingUnderLeaves(true);
-                setNoGravity(true);
-                setLeafMoving(true);
-                leafDirectionTimer = 0;
+            if (canopySupport != null) {
+                if (alignUnderCanopy(canopySupport)) {
+                    autoClimbingTree = false;
+                    setWalkingUnderLeaves(true);
+                    setNoGravity(true);
+                    setLeafMoving(true);
+                    leafDirectionTimer = 0;
+                }
                 this.setDeltaMovement(Vec3.ZERO);
                 return;
             }
 
+            // Troncos dentro da copa não são um novo alvo: a prioridade é
+            // alcançar as folhas e continuar até encontrar a borda.
             Vec3 trunkDirection = getAdjacentLogDirection();
             if (trunkDirection == null) {
                 // Se as folhas da copa já estão próximas, mantém a escalada ativa
@@ -1165,12 +1201,14 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
                 // A subida bloqueou: tenta localizar folhas próximas da copa.
                 canopySupport = findCanopyEntrySupport();
-                if (canopySupport != null && alignUnderCanopy(canopySupport)) {
-                    autoClimbingTree = false;
-                    setWalkingUnderLeaves(true);
-                    setNoGravity(true);
-                    setLeafMoving(true);
-                    leafDirectionTimer = 0;
+                if (canopySupport != null) {
+                    if (alignUnderCanopy(canopySupport)) {
+                        autoClimbingTree = false;
+                        setWalkingUnderLeaves(true);
+                        setNoGravity(true);
+                        setLeafMoving(true);
+                        leafDirectionTimer = 0;
+                    }
                     this.setDeltaMovement(Vec3.ZERO);
                     return;
                 }
