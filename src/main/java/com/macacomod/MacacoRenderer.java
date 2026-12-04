@@ -23,8 +23,8 @@ public class MacacoRenderer
     ) {
         super.extractRenderState(entity, state, partialTick);
         state.isUpsideDown = entity.isWalkingUnderLeaves();
-        // Usa este marcador apenas para identificar a subida pela borda.
-        state.isAutoSpinAttack = entity.isClimbingLeafWall();
+        // A escalada pela borda mantém o corpo em pé.
+        state.isAutoSpinAttack = false;
     }
 
     @Override
@@ -36,7 +36,6 @@ public class MacacoRenderer
         LivingEntityRenderState state = renderPassInfo.renderState();
 
         boolean underLeaves = state.isUpsideDown;
-        boolean climbingEdge = state.isAutoSpinAttack;
         state.isUpsideDown = false;
         state.isAutoSpinAttack = false;
 
@@ -44,11 +43,11 @@ public class MacacoRenderer
             super.applyRotations(renderPassInfo, poseStack, scale);
         } finally {
             state.isUpsideDown = underLeaves;
-            state.isAutoSpinAttack = climbingEdge;
+            state.isAutoSpinAttack = false;
         }
 
-        // Embaixo da copa e durante a subida pela borda, usa 180 graus.
-        if (underLeaves || climbingEdge) {
+        // Só fica invertido quando anda por baixo da copa.
+        if (underLeaves) {
             poseStack.translate(
                     0.0F,
                     (state.boundingBoxHeight + 0.1F) / scale,
