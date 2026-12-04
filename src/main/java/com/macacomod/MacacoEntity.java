@@ -105,9 +105,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
     @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
-        this.goalSelector.addGoal(1,
+        this.goalSelector.addGoal(1, new TreeClimbGoal());
+        this.goalSelector.addGoal(2,
                 new AvoidEntityGoal<>(this, Player.class, 8.0F, 1.25, 1.6));
-        this.goalSelector.addGoal(2, new TreeClimbGoal());
         this.goalSelector.addGoal(3, new WaterAvoidingRandomStrollGoal(this, 1.4));
     }
 
@@ -294,10 +294,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
             // Menos folhas ao redor significa que o caminho está mais perto da borda.
             int surroundingLeaves = countNearbyLeafSupports(neighbor);
             double turnPenalty = 1.0 - current.dot(candidate);
-            double score = surroundingLeaves * 3.0 + turnPenalty * 1.35;
 
-            // Prioriza claramente rotas que se aproximam da borda da copa.
-            score -= current.dot(candidate) * 0.15;
+            // Mantém o movimento fluido e evita ficar preso em pontas estreitas.
+            // A borda recebe apenas uma preferência leve, sem obrigar o macaco
+            // a abandonar a copa ou seguir sempre em linha reta.
+            double score = turnPenalty * 2.2
+                    + Math.abs(4 - surroundingLeaves) * 0.22
+                    - current.dot(candidate) * 0.35;
 
             if (score < bestScore) {
                 bestScore = score;
@@ -410,7 +413,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (nextDirection.lengthSqr() > 0.001) {
                 leafDirection = nextDirection;
             }
-            leafDirectionTimer = 12;
+            leafDirectionTimer = 6;
         }
 
         if (leafDirection.lengthSqr() < 0.001) {
@@ -475,22 +478,21 @@ public class MacacoEntity extends Animal implements GeoEntity {
         @Override
         public boolean canUse() {
             if (cooldown > 0) { cooldown--; return false; }
-            if (level().isClientSide() || sleepPhase != 0 || !onGround()
-                    || isWalkingUnderLeaves() || leafClimbPhase != 0
-                    || getNavigation().isInProgress()) return false;
+            if (level().isClientSide() || sleepPhase != 0
+                    || isWalkingUnderLeaves() || leafClimbPhase != 0) return false;
             BlockPos origin = blockPosition();
             BlockPos best = null;
             double bestDistance = 100.0;
             for (BlockPos pos : BlockPos.betweenClosed(
-                    origin.offset(-8, -2, -8), origin.offset(8, 10, 8))) {
+                    origin.offset(-12, -2, -12), origin.offset(12, 16, 12))) {
                 if (!level().getBlockState(pos).is(BlockTags.LOGS)) continue;
                 double distance = distanceToSqr(pos.getX()+0.5, pos.getY()+0.5, pos.getZ()+0.5);
-                if (distance > 4.0 && distance < bestDistance) {
+                if (distance > 2.25 && distance < bestDistance) {
                     bestDistance = distance;
                     best = pos.immutable();
                 }
             }
-            if (best == null) { cooldown = 35; return false; }
+            if (best == null) { cooldown = 12 + random.nextInt(14); return false; }
             targetLog = best;
             double dx = getX() - (best.getX()+0.5);
             double dz = getZ() - (best.getZ()+0.5);
@@ -519,7 +521,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         @Override
         public void stop() {
             targetLog = null;
-            cooldown = 45 + random.nextInt(55);
+            cooldown = 12 + random.nextInt(19);
         }
     }
 
