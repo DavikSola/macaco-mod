@@ -84,6 +84,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private boolean leavingCanopyEdge = false;
     private boolean autoClimbingTree = false;
     private int edgeExitAttempts = 0;
+    // Evita alternar a pose por um único tick quando a detecção da copa falha.
+    private int leafSupportGraceTicks = 0;
 
     private static final int SLEEP_ANIMATION_TICKS = 36;
 
@@ -554,7 +556,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leavingCanopyEdge = false;
                 leafClimbStartX = getX();
                 leafClimbStartZ = getZ();
-                this.setWalkingUnderLeaves(false);
+                // Continua invertido durante o deslocamento para o topo.
+                // A pose normal só volta quando o macaco estiver totalmente fora da borda.
+                this.setWalkingUnderLeaves(true);
                 this.setNoGravity(true);
                 setLeafMoving(true);
                 leafDirectionTimer = 0;
@@ -580,7 +584,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
             return;
         }
 
-        if (support == null) { setLeafMoving(false); return; }
+        if (support == null) {
+            // Não anda no vazio enquanto aguarda a confirmação de que saiu da copa.
+            setLeafMoving(false);
+            return;
+        }
 
         // Recalcula o rumo periodicamente para explorar a copa e procurar suas bordas.
         if (leafDirectionTimer > 0) leafDirectionTimer--;
@@ -904,8 +912,18 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         if (!this.level().isClientSide()) {
             if (leafClimbPhase == 0) {
-                boolean underLeaves =
-                        sleepPhase == 0 && getLeafSupportAbove() != null;
+                boolean hasLeafSupport = getLeafSupportAbove() != null;
+                if (hasLeafSupport) {
+                    leafSupportGraceTicks = 6;
+                } else if (leafSupportGraceTicks > 0) {
+                    leafSupportGraceTicks--;
+                }
+
+                // Mantém a pose invertida por alguns ticks durante pequenas falhas
+                // de detecção, evitando tremedeira ao passar entre folhas.
+                boolean underLeaves = sleepPhase == 0 &&
+                        (hasLeafSupport || (isWalkingUnderLeaves()
+                                && leafSupportGraceTicks > 0));
 
                 if (underLeaves) {
                     autoClimbingTree = false;
