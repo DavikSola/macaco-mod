@@ -218,12 +218,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
     }
 
     private BlockPos getLeafSupportAbove() {
-        if (sleepPhase != 0) {
+        // Não confunde uma copa distante com uma superfície para se pendurar.
+        // O macaco só entra no modo invertido quando já saiu do chão e há
+        // folhas imediatamente acima da cabeça.
+        if (sleepPhase != 0 || this.onGround()) {
             return null;
         }
 
-        // Procura a copa acima de toda a largura do macaco, não apenas
-        // em um único ponto exato na altura da cabeça.
         double headY = this.getY() + this.getBbHeight() + 0.02;
         double[][] offsets = {
             {0, 0},
@@ -233,9 +234,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
             {-0.22, 0.22}, {-0.22, -0.22}
         };
 
-        // Tolera diferenças de altura entre o corpo e a parte inferior
-        // das folhas, mas sempre escolhe o bloco mais próximo acima.
-        for (double height = 0.0; height <= 1.50; height += 0.25) {
+        // Apenas uma pequena tolerância vertical: evita ativar a inversão
+        // quando existe uma copa um ou mais blocos acima do macaco.
+        for (double height = 0.0; height <= 0.25; height += 0.125) {
             for (double[] offset : offsets) {
                 BlockPos pos = BlockPos.containing(
                         this.getX() + offset[0],
