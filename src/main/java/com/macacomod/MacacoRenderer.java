@@ -52,7 +52,7 @@ public class MacacoRenderer
                     0.0F
             );
 
-            poseStack.rotateDegrees(Axis.ZP, 90.0F);
+            poseStack.rotateDegrees(Axis.ZP, 180.0F);
         }
     }
 }
