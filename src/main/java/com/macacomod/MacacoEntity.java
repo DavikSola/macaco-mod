@@ -603,6 +603,49 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return null;
     }
 
+    // Reavalia as oito direções ao redor do macaco durante a subida.
+    // Só escolhe uma parede se houver folha de apoio e espaço para o próximo passo.
+    private Vec3 findDynamicLeafWallDirection() {
+        Vec3 current = leafDirection.lengthSqr() > 0.001
+                ? leafDirection.normalize() : new Vec3(0, 0, 1);
+        Vec3 best = Vec3.ZERO;
+        double bestScore = Double.MAX_VALUE;
+        int[][] directions = {
+            {1, 0}, {-1, 0}, {0, 1}, {0, -1},
+            {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
+        };
+
+        for (int[] d : directions) {
+            Vec3 candidate = new Vec3(d[0], 0, d[1]).normalize();
+            BlockPos wall = findLeafWallAnchor(candidate);
+            if (wall == null) continue;
+
+            double sideOffset = 0.5 + getBbWidth() * 0.5 + 0.025;
+            double targetX = wall.getX() + 0.5 + candidate.x * sideOffset;
+            double targetZ = wall.getZ() + 0.5 + candidate.z * sideOffset;
+            double correctionX = targetX - getX();
+            double correctionZ = targetZ - getZ();
+            double length = Math.sqrt(correctionX * correctionX + correctionZ * correctionZ);
+            if (length > 0.035) {
+                correctionX = correctionX / length * 0.035;
+                correctionZ = correctionZ / length * 0.035;
+            }
+
+            if (!hasClearance(correctionX, 0.08, correctionZ)) continue;
+            // Também confirma que o espaço imediatamente acima continua livre.
+            if (!hasClearance(0, 0.16, 0)) continue;
+
+            double score = (1.0 - current.dot(candidate)) * 2.0
+                    + Math.sqrt((targetX - getX()) * (targetX - getX())
+                    + (targetZ - getZ()) * (targetZ - getZ()));
+            if (score < bestScore) {
+                bestScore = score;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
     // Procura um bloco de folhas firme atrás da direção de subida.
     // Só aceita posições com espaço livre para o corpo inteiro.
     private boolean findTopLandingBehind() {
@@ -926,6 +969,34 @@ public class MacacoEntity extends Animal implements GeoEntity {
             Vec3 outward = leafDirection.lengthSqr() > 0.001
                     ? leafDirection.normalize() : Vec3.ZERO;
             BlockPos wall = findLeafWallAnchor(outward);
+
+            // A cada tick confirma novamente a parede e o espaço acima.
+            // Se alguém colocar/retirar um bloco, abandona a rota obstruída
+            // e procura outra parede acessível em todas as direções.
+            boolean currentRouteClear = false;
+            if (wall != null) {
+                double testOffset = 0.5 + this.getBbWidth() * 0.5 + 0.025;
+                double testX = wall.getX() + 0.5 + outward.x * testOffset - getX();
+                double testZ = wall.getZ() + 0.5 + outward.z * testOffset - getZ();
+                double testLength = Math.sqrt(testX * testX + testZ * testZ);
+                if (testLength > 0.035) {
+                    testX = testX / testLength * 0.035;
+                    testZ = testZ / testLength * 0.035;
+                }
+                currentRouteClear = hasClearance(testX, 0.08, testZ)
+                        && hasClearance(0, 0.16, 0);
+            }
+            if (!currentRouteClear) {
+                Vec3 alternateWallDirection = findDynamicLeafWallDirection();
+                if (alternateWallDirection.lengthSqr() > 0.001) {
+                    leafDirection = alternateWallDirection;
+                    outward = alternateWallDirection;
+                    wall = findLeafWallAnchor(outward);
+                    float newYaw = (float)(Math.atan2(-outward.x, outward.z)
+                            * 180.0 / Math.PI);
+                    turnSmoothly(newYaw, 8.0F);
+                }
+            }
 
             if (wall != null) {
                 double sideOffset = 0.5 + this.getBbWidth() * 0.5 + 0.025;
