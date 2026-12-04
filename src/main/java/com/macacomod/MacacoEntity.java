@@ -85,6 +85,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private double leafClimbStartX = 0;
     private double leafClimbStartZ = 0;
     private boolean leavingCanopyEdge = false;
+    private boolean autoClimbingTree = false;
     private int edgeExitAttempts = 0;
 
     private static final int SLEEP_ANIMATION_TICKS = 36;
@@ -268,6 +269,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         // Isso evita ficar de cabeça para baixo ao simplesmente caminhar no chão.
         boolean attachedToTree = isWalkingUnderLeaves()
                 || leafClimbPhase != 0
+                || autoClimbingTree
                 || (this.horizontalCollision && getAdjacentLogDirection() != null);
         if (sleepPhase != 0 || (this.onGround() && !attachedToTree)) {
             return null;
@@ -593,7 +595,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 if (!level().getBlockState(pos).is(BlockTags.LOGS)
                         || !isQualifiedTree(pos)) continue;
                 double distance = distanceToSqr(pos.getX()+0.5, pos.getY()+0.5, pos.getZ()+0.5);
-                if (distance > 2.25 && distance < bestDistance) {
+                if (distance > 0.50 && distance < bestDistance) {
                     bestDistance = distance;
                     best = pos.immutable();
                 }
@@ -615,17 +617,35 @@ public class MacacoEntity extends Animal implements GeoEntity {
         @Override
         public boolean canContinueToUse() {
             return targetLog != null && sleepPhase == 0 && !isWalkingUnderLeaves()
-                    && leafClimbPhase == 0 && getNavigation().isInProgress()
+                    && leafClimbPhase == 0
+                    && (autoClimbingTree || getNavigation().isInProgress())
                     && distanceToSqr(targetX, getY(), targetZ) < 196.0;
         }
 
         @Override
         public void start() {
+            autoClimbingTree = false;
             getNavigation().moveTo(targetX, targetLog.getY(), targetZ, 1.25);
         }
 
         @Override
+        public void tick() {
+            if (targetLog == null || sleepPhase != 0 || isWalkingUnderLeaves()) return;
+
+            // Ao chegar ao lado do tronco, assume a escalada sem depender
+            // de uma colisão horizontal perfeita com o bloco.
+            if (!autoClimbingTree && distanceToSqr(
+                    targetLog.getX() + 0.5, getY() + 0.5, targetLog.getZ() + 0.5
+            ) < 5.0 && getAdjacentLogDirection() != null) {
+                autoClimbingTree = true;
+                getNavigation().stop();
+                setNoGravity(true);
+            }
+        }
+
+        @Override
         public void stop() {
+            if (!isWalkingUnderLeaves()) autoClimbingTree = false;
             targetLog = null;
             cooldown = 12 + random.nextInt(19);
         }
@@ -708,6 +728,22 @@ public class MacacoEntity extends Animal implements GeoEntity {
             return;
         }
 
+        if (autoClimbingTree) {
+            Vec3 trunkDirection = getAdjacentLogDirection();
+            if (trunkDirection == null) {
+                autoClimbingTree = false;
+                setNoGravity(false);
+            } else if (hasClearance(0, 0.10, 0)) {
+                this.setPos(this.getX(), this.getY() + 0.10, this.getZ());
+                this.setDeltaMovement(Vec3.ZERO);
+                return;
+            } else {
+                // A copa ou outro obstáculo encerrou a subida vertical.
+                autoClimbingTree = false;
+                setNoGravity(false);
+            }
+        }
+
         if (this.isWalkingUnderLeaves()) {
             if (isLeafMoving() && leafDirection.lengthSqr() > 0.001) {
                 Vec3 movement = leafDirection.normalize().scale(0.13);
@@ -771,6 +807,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 boolean underLeaves =
                         sleepPhase == 0 && getLeafSupportAbove() != null;
 
+                if (underLeaves) {
+                    autoClimbingTree = false;
+                }
                 this.setWalkingUnderLeaves(underLeaves);
 
                 if (underLeaves) {
