@@ -914,6 +914,17 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 hasLeafLandingTarget = findTopLandingBehind();
             }
 
+            if (!hasLeafLandingTarget) {
+                // Se ainda não existe um pouso válido atrás, não fica preso
+                // parado na fase 2: volta a subir um pequeno trecho e tenta
+                // encontrar outra posição na parte superior da copa.
+                leafClimbPhase = 1;
+                leafClimbTargetY = getY() + 0.10;
+                setLeafMoving(true);
+                this.setDeltaMovement(Vec3.ZERO);
+                return;
+            }
+
             if (hasLeafLandingTarget) {
                 double dx = leafLandingX - getX();
                 double dy = leafLandingY - getY();
@@ -939,8 +950,12 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         float yaw = (float)(Math.atan2(-dx, dz) * 180.0 / Math.PI);
                         turnSmoothly(yaw, 8.0F);
                     } else {
-                        // O destino deixou de estar livre: procura outro pouso atrás.
+                        // Não insiste no mesmo caminho bloqueado: retoma a subida
+                        // para procurar um ponto de pouso diferente.
                         hasLeafLandingTarget = false;
+                        leafClimbPhase = 1;
+                        leafClimbTargetY = getY() + 0.10;
+                        setLeafMoving(true);
                     }
                 }
             }
