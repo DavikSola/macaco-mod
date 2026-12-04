@@ -825,7 +825,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         this.setNoGravity(
                 sleepPhase == 0 &&
-                (this.isWalkingUnderLeaves() || leafClimbPhase == 1)
+                (this.isWalkingUnderLeaves() || leafClimbPhase == 1 || autoClimbingTree)
         );
 Vec3 logDirection = getAdjacentLogDirection();
         if (logDirection != null) {
