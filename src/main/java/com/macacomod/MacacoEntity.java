@@ -446,6 +446,23 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return false;
     }
 
+    // Conta ate duas folhas empilhadas na borda superior da copa.
+    private int countVerticalCanopyLeaves(BlockPos support) {
+        int count = 0;
+        for (int dy = 0; dy < 2; dy++) {
+            if (level().getBlockState(support.offset(0, dy, 0)).is(BlockTags.LEAVES)) {
+                count++;
+            } else {
+                break;
+            }
+        }
+        return count;
+    }
+
+    private double getCanopyExitHeight(BlockPos support) {
+        return getY() + (countVerticalCanopyLeaves(support) >= 2 ? 3.0 : 2.0);
+    }
+
     private void updateLeafCrawling() {
         BlockPos support = getLeafSupportAbove();
 
@@ -456,7 +473,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafDirection = exit;
                 leafClimbStartX = getX();
                 leafClimbStartZ = getZ();
-                leafClimbTargetY = support.getY() + 1.25;
+                leafClimbTargetY = getCanopyExitHeight(support);
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
@@ -478,16 +495,14 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 // Ao alcançar a altura da borda, procura outra seção de folhas
                 // acima da cabeça. Se encontrar, volta a andar pendurado e continua
                 // atravessando a copa; se não, encerra a escalada com segurança.
-                BlockPos nextCanopy = getLeafSupportAbove();
-                leafClimbPhase = 0;
+                leafClimbPhase = 2;
                 leavingCanopyEdge = false;
-                this.setWalkingUnderLeaves(nextCanopy != null);
-                this.setNoGravity(nextCanopy != null);
-                setLeafMoving(nextCanopy != null);
+                leafClimbStartX = getX();
+                leafClimbStartZ = getZ();
+                this.setWalkingUnderLeaves(false);
+                this.setNoGravity(true);
+                setLeafMoving(true);
                 leafDirectionTimer = 0;
-                if (nextCanopy == null) {
-                    leafDirection = Vec3.ZERO;
-                }
             }
             return;
         }
@@ -504,6 +519,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafDirectionTimer = 0;
                 this.setWalkingUnderLeaves(false);
                 this.setNoGravity(false);
+                setLeafMoving(false);
+                leafDirection = Vec3.ZERO;
             }
             return;
         }
@@ -549,7 +566,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafDirection = exit;
                 leafClimbStartX = getX();
                 leafClimbStartZ = getZ();
-                leafClimbTargetY = support.getY() + 1.25;
+                leafClimbTargetY = getCanopyExitHeight(support);
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
@@ -825,7 +842,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         this.setNoGravity(
                 sleepPhase == 0 &&
-                (this.isWalkingUnderLeaves() || leafClimbPhase == 1 || autoClimbingTree)
+                (this.isWalkingUnderLeaves() || leafClimbPhase == 1
+                        || leafClimbPhase == 2 || autoClimbingTree)
         );
 Vec3 logDirection = getAdjacentLogDirection();
         if (logDirection != null) {
@@ -914,11 +932,15 @@ Vec3 logDirection = getAdjacentLogDirection();
                         return state.setAndContinue(SLEEP_END);
                     }
 
+                    // A subida e o avanço sobre o topo da copa usam IDLE.
+                    if (leafClimbPhase == 1 || leafClimbPhase == 2) {
+                        return state.setAndContinue(IDLE);
+                    }
+
                     if (this.isWalkingUnderLeaves()) {
-                        // A locomoção invertida sob a copa usa sempre a animação RUN.
                         return state.setAndContinue(RUN);
                     }
-                    if (leafClimbPhase == 1 || this.onClimbable()) {
+                    if (this.onClimbable()) {
                         return state.setAndContinue(RUN);
                     }
 
