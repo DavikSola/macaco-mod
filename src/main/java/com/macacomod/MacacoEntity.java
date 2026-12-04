@@ -966,33 +966,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         if (leafClimbPhase == 1) {
-            // Sai horizontalmente da projeção da copa para não subir através das folhas.
-            if (leavingCanopyEdge && getLeafSupportAbove() != null) {
-                Vec3 outward = leafDirection.normalize().scale(0.12);
-                if (hasClearance(outward.x, 0, outward.z)) {
-                    this.setPos(this.getX() + outward.x, this.getY(), this.getZ() + outward.z);
-                    edgeExitAttempts = 0;
-                } else {
-                    Vec3 alternate = findClearCanopyExit();
-                    if (alternate.lengthSqr() > 0.001 && edgeExitAttempts < 8) {
-                        leafDirection = alternate;
-                        edgeExitAttempts++;
-                        float yaw = (float)(Math.atan2(-alternate.x, alternate.z) * 180.0 / Math.PI);
-                        turnSmoothly(yaw, 8.0F);
-                    } else {
-                        // Sem saída direta: volta à exploração e tenta outra borda.
-                        leafClimbPhase = 0;
-                        leavingCanopyEdge = false;
-                        leafDirection = Vec3.ZERO;
-                        leafDirectionTimer = 0;
-                        setLeafMoving(false);
-                        setNoGravity(false);
-                    }
-                }
-                this.setDeltaMovement(Vec3.ZERO);
-                return;
-            }
-
+            // A subida lateral pode começar mesmo com uma folha ainda sobre o macaco.
+            // O corpo já fica ereto e sobe encostado na lateral da copa.
             leavingCanopyEdge = false;
             // A escalada lateral é feita na vertical, com o corpo ereto e
             // encostado na parede de folhas. Nunca sobe diagonalmente no vazio.
@@ -1054,7 +1029,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         leafDirection = alternate;
                         leavingCanopyEdge = true;
                         edgeExitAttempts = 0;
-                        setWalkingUnderLeaves(true);
+                        setWalkingUnderLeaves(false);
                     } else {
                         leafClimbPhase = 0;
                         this.setNoGravity(false);
