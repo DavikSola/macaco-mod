@@ -1371,10 +1371,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     setNoGravity(true);
                     // Ao alcançar a folha no alto, começa recuando para longe
                     // do tronco, evitando avançar contra a madeira da copa.
+                    // Ao chegar ao alto, inicia obrigatoriamente pelo lado de trás
+                    // (afastando-se do tronco). Mantém essa direção antes de
+                    // permitir que a busca dinâmica escolha outra rota.
                     leafDirection = preferredCanopyDirection.lengthSqr() > 0.001
                             ? preferredCanopyDirection : Vec3.ZERO;
                     setLeafMoving(leafDirection.lengthSqr() > 0.001);
-                    leafDirectionTimer = 0;
+                    leafDirectionTimer = 18;
                 }
                 this.setDeltaMovement(Vec3.ZERO);
                 return;
@@ -1392,9 +1395,12 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     autoClimbingTree = false;
                     setWalkingUnderLeaves(true);
                     setNoGravity(true);
+                    // Começa pelo lado de trás da árvore, afastando-se do tronco.
+                    // Não recalcula a direção nos primeiros ticks para evitar
+                    // que a IA escolha andar para a frente ao entrar na copa.
                     leafDirection = preferredCanopyDirection;
                     setLeafMoving(leafDirection.lengthSqr() > 0.001);
-                    leafDirectionTimer = 0;
+                    leafDirectionTimer = 18;
                     this.setDeltaMovement(Vec3.ZERO);
                     return;
                 }
