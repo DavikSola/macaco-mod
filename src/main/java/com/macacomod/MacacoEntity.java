@@ -694,20 +694,30 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return count;
     }
 
-    private double getCanopyExitHeight(BlockPos support) {
-        // Mede a coluna real que precisa ser vencida, incluindo folhas e madeira.
-        // Assim o alvo sobe o suficiente para passar por cima do obstáculo.
-        int obstacleLayers = 0;
-        for (int dy = 0; dy < 5; dy++) {
-            BlockPos check = support.offset(0, dy, 0);
+    private double getCanopyExitHeight(BlockPos support, Vec3 outward) {
+        // Mede a coluna do bloco que está à frente da borda. O macaco precisa
+        // alcançar o topo real dessa coluna, não subir uma altura fixa.
+        Vec3 direction = outward.lengthSqr() > 0.001
+                ? outward.normalize() : new Vec3(0, 0, 1);
+        BlockPos front = BlockPos.containing(
+                getX() + direction.x * 0.72,
+                getY(),
+                getZ() + direction.z * 0.72
+        );
+        int baseY = Math.min(support.getY(), front.getY());
+        int highestSolidY = baseY - 1;
+
+        // Reexamina a coluna a cada entrada na borda. Se blocos forem colocados
+        // ou removidos, a altura necessária é recalculada antes de subir.
+        for (int dy = -1; dy <= 6; dy++) {
+            BlockPos check = new BlockPos(front.getX(), baseY + dy, front.getZ());
             if (!level().getBlockState(check)
                     .getCollisionShape(level(), check).isEmpty()) {
-                obstacleLayers++;
-            } else if (obstacleLayers > 0) {
-                break;
+                highestSolidY = Math.max(highestSolidY, check.getY());
             }
         }
-        return getY() + Math.max(2.0, obstacleLayers + 1.0);
+
+        return Math.max(getY() + 1.0, highestSolidY + 1.04);
     }
 
     // Procura a parede numa área maior ao redor do macaco.
@@ -884,7 +894,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafDirection = exit;
                 leafClimbStartX = getX();
                 leafClimbStartZ = getZ();
-                leafClimbTargetY = getCanopyExitHeight(support);
+                leafClimbTargetY = getCanopyExitHeight(support, exit);
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
@@ -985,7 +995,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafDirection = exit;
                 leafClimbStartX = getX();
                 leafClimbStartZ = getZ();
-                leafClimbTargetY = getCanopyExitHeight(support);
+                leafClimbTargetY = getCanopyExitHeight(support, exit);
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
@@ -994,22 +1004,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 setLeafMoving(true);
                 return;
             }
-            // Esta direção terminou. Continua pela copa procurando outro canto;
-            // só cai se não existir nenhuma rota apoiada pelas folhas.
-            Vec3 alternate = findAdjacentLeafDirection(support);
-            if (alternate.lengthSqr() > 0.001) {
-                leafDirection = alternate;
-                leafDirectionTimer = 18;
-                setLeafMoving(true);
-            } else {
-                // Não existe saída por aqui. Aguarda e procura novamente;
-                // só cai se continuar sem nenhuma rota por tempo suficiente.
-                setLeafMoving(false);
-                leafNoRouteTicks++;
-                if (leafNoRouteTicks >= LEAF_ROUTE_TIMEOUT_TICKS) {
-                    dropAndRetryTree();
-                }
-            }
+            // Chegou fisicamente à borda, mas não existe uma subida segura
+            // pela frente nem outra saída livre. Abandona esta árvore agora.
+            dropAndRetryTree();
             return;
         }
 
