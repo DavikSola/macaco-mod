@@ -442,38 +442,48 @@ public class MacacoEntity extends Animal implements GeoEntity {
         Vec3 bestDirection = Vec3.ZERO;
         double bestScore = Double.MAX_VALUE;
 
+        // Examina todas as oito direções, inclusive diagonais, para encontrar
+        // uma passagem contínua por baixo da copa e conduzir o macaco à borda.
         for (int[] d : directions) {
             Vec3 candidate = new Vec3(d[0], 0, d[1]).normalize();
-            int stepX = d[0];
-            int stepZ = d[1];
             BlockPos neighbor = null;
-            // A folha de apoio pode subir ou descer um nível na copa.
             for (int dy = -1; dy <= 1; dy++) {
-                BlockPos probe = support.offset(stepX, dy, stepZ);
-                if (level().getBlockState(probe).is(BlockTags.LEAVES)) {
+                BlockPos probe = support.offset(d[0], dy, d[1]);
+                if (level().getBlockState(probe).is(BlockTags.LEAVES)
+                        && isPartOfCanopy(probe)) {
                     neighbor = probe;
                     break;
                 }
             }
             if (neighbor == null) continue;
 
-            // Madeira à frente não vira alvo de escalada: escolhe outra
-            // direção se o corpo não conseguir contornar pela copa.
-            if (!hasClearHorizontalRoute(candidate, 0.30)) continue;
+            // Verifica o corpo inteiro em vários pontos antes de escolher
+            // o caminho. Madeira ou qualquer bloco sólido bloqueando a rota
+            // faz a IA descartar essa direção antes de avançar.
+            if (!hasClearHorizontalRoute(candidate, 0.45)) continue;
 
-            // Procura progressivamente regiões menos densas, aproximando-se
-            // da borda da copa em vez de circular apenas pelo centro.
+            double step = getMovementStep();
+            boolean secondLeaf = hasCanopySupportAt(
+                    getX() + candidate.x * step * 2.0,
+                    getZ() + candidate.z * step * 2.0);
+            boolean thirdLeaf = hasCanopySupportAt(
+                    getX() + candidate.x * step * 4.0,
+                    getZ() + candidate.z * step * 4.0);
+
             int surroundingLeaves = countNearbyLeafSupports(neighbor);
             double forwardAlignment = current.dot(candidate);
             double turnPenalty = 1.0 - forwardAlignment;
 
-            // Procura uma rota contínua pela copa, favorecendo gradualmente
-            // regiões menos densas. Isso conduz o macaco até o perímetro,
-            // sem fazê-lo escolher uma folha isolada ou virar a cada instante.
-            double edgePreference = (8 - surroundingLeaves);
+            // Prioriza rotas que continuam apoiadas, mas também favorece
+            // corredores que se aproximam de uma borda real da copa.
+            double continuityPenalty = secondLeaf ? 0.0 : 1.2;
+            double edgePreference = 8 - surroundingLeaves;
+            double edgeBonus = (!thirdLeaf && secondLeaf) ? 0.9 : 0.0;
             double score = turnPenalty * 1.8
                     - forwardAlignment * 1.4
-                    - edgePreference * 0.22;
+                    - edgePreference * 0.22
+                    + continuityPenalty
+                    - edgeBonus;
 
             if (score < bestScore) {
                 bestScore = score;
@@ -483,9 +493,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         if (bestDirection.lengthSqr() < 0.001) return Vec3.ZERO;
 
-        // Mistura a direção anterior com a nova para fazer curvas graduais, não caminhos em L.
+        // Curvas suaves evitam mudanças bruscas e mantêm o macaco grudado
+        // nas folhas enquanto procura uma saída ao redor da copa.
         Vec3 smoothed = current.scale(0.62).add(bestDirection.scale(0.38));
-        return smoothed.lengthSqr() < 0.001 ? bestDirection : smoothed.normalize();
+        return smoothed.lengthSqr() < 0.001
+                ? bestDirection : smoothed.normalize();
     }
 
     // Escolhe conscientemente a saída pela frente ou por trás.
