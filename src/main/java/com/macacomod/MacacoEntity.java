@@ -351,6 +351,21 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return null;
     }
 
+    // Impede que folhas quase no chão sejam tratadas como uma copa escalável.
+    // Troncos e folhas não contam como chão durante esta verificação.
+    private boolean isHighEnoughCanopyLeaf(BlockPos leaf) {
+        for (int dy = 1; dy <= 8; dy++) {
+            BlockPos below = leaf.below(dy);
+            var state = level().getBlockState(below);
+            if (state.is(BlockTags.LEAVES) || state.is(BlockTags.LOGS)) continue;
+            if (state.getCollisionShape(level(), below).isEmpty()) continue;
+
+            // Uma folha com apenas um bloco de espaço até o solo não é escalada.
+            return leaf.getY() - below.getY() > 2;
+        }
+        return true;
+    }
+
     private BlockPos getLeafSupportAbove() {
         boolean attachedToTree = isWalkingUnderLeaves()
                 || leafClimbPhase != 0
@@ -360,7 +375,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
             return null;
         }
 
-        return findLeafDirectlyAbove(getX(), getZ());
+        BlockPos support = findLeafDirectlyAbove(getX(), getZ());
+        return support != null && isHighEnoughCanopyLeaf(support) ? support : null;
     }
 
     // Uma folha só conta como copa se houver continuidade ao redor dela.
@@ -785,7 +801,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                             getZ() - dir.z * depth + side.z * lateral
                     );
                     if (!level().getBlockState(candidate).is(BlockTags.LEAVES)
-                            || !isPartOfCanopy(candidate)) {
+                            || !isPartOfCanopy(candidate)
+                            || !isHighEnoughCanopyLeaf(candidate)) {
                         continue;
                     }
 
@@ -942,7 +959,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafClimbStartX = getX();
                 leafClimbStartZ = getZ();
                 leafClimbTargetY = getY() + 1.0;
-                edgeForwardRemaining = 1.0;
+                edgeForwardRemaining = 0.06;
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
@@ -1044,7 +1061,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafClimbStartX = getX();
                 leafClimbStartZ = getZ();
                 leafClimbTargetY = getY() + 1.0;
-                edgeForwardRemaining = 1.0;
+                edgeForwardRemaining = 0.06;
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
