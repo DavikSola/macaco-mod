@@ -921,8 +921,6 @@ public class MacacoEntity extends Animal implements GeoEntity {
             }
             return;
         }
-        leafNoRouteTicks = 0;
-
         // Recalcula o rumo periodicamente para explorar a copa e procurar suas bordas.
         if (leafDirectionTimer > 0) leafDirectionTimer--;
         if (leafDirection.lengthSqr() < 0.001 || leafDirectionTimer <= 0) {
@@ -1339,6 +1337,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 // também estiver apoiada por uma copa contínua.
                 if (hasClearance(movement.x, 0, movement.z)
                         && hasCanopySupportAt(nextX, nextZ)) {
+                    leafNoRouteTicks = 0;
                     this.move(MoverType.SELF, movement);
                 } else {
                     // Reavalia os blocos ao redor no próximo tick para procurar outro caminho.
