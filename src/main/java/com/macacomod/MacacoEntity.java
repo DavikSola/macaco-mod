@@ -417,7 +417,28 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 moved.maxY + 0.04,
                 moved.maxZ - 0.015
         );
-        return level().noCollision(this, headArea);
+        // Folhas são permitidas na área da cabeça: elas formam o teto da copa.
+        // Qualquer outro bloco com colisão nessa área bloqueia a passagem.
+        int minX = (int)Math.floor(headArea.minX);
+        int minY = (int)Math.floor(headArea.minY);
+        int minZ = (int)Math.floor(headArea.minZ);
+        int maxX = (int)Math.floor(headArea.maxX);
+        int maxY = (int)Math.floor(headArea.maxY);
+        int maxZ = (int)Math.floor(headArea.maxZ);
+
+        for (BlockPos pos : BlockPos.betweenClosed(minX, minY, minZ, maxX, maxY, maxZ)) {
+            var state = level().getBlockState(pos);
+            if (state.is(BlockTags.LEAVES)) continue;
+
+            var shape = state.getCollisionShape(level(), pos);
+            if (shape.isEmpty()) continue;
+
+            if (shape.bounds().move(pos.getX(), pos.getY(), pos.getZ())
+                    .intersects(headArea)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private boolean hasClearHorizontalRoute(Vec3 direction, double distance) {
@@ -1430,13 +1451,19 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
                 // Não ultrapassa a última folha: só avança se a próxima posição
                 // também estiver apoiada por uma copa contínua.
+                // Se houver qualquer bloco que não seja folha na área da cabeça,
+                // abandona imediatamente a copa: não tenta atravessar nem contornar por dentro.
+                if (!hasHeadClearance(movement.x, 0, movement.z)) {
+                    dropAndRetryTree();
+                    return;
+                }
+
                 if (hasClearance(movement.x, 0, movement.z)
-                        && hasHeadClearance(movement.x, 0, movement.z)
                         && hasCanopySupportAt(nextX, nextZ)) {
                     leafNoRouteTicks = 0;
                     this.move(MoverType.SELF, movement);
                 } else {
-                    // Reavalia os blocos ao redor no próximo tick para procurar outro caminho.
+                    // Sem apoio à frente, para e reavalia a rota antes de avançar.
                     setLeafMoving(false);
                     leafDirectionTimer = 0;
                     leafNoRouteTicks++;
