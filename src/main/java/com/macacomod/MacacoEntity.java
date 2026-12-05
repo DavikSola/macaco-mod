@@ -669,17 +669,19 @@ public class MacacoEntity extends Animal implements GeoEntity {
     }
 
     private double getCanopyExitHeight(BlockPos support) {
-        // Conta as camadas de folhas que precisam ser vencidas.
-        int layers = 0;
-        for (int dy = 0; dy < 4; dy++) {
-            if (level().getBlockState(support.offset(0, dy, 0))
-                    .is(BlockTags.LEAVES)) {
-                layers++;
-            } else if (layers > 0) {
+        // Mede a coluna real que precisa ser vencida, incluindo folhas e madeira.
+        // Assim o alvo sobe o suficiente para passar por cima do obstáculo.
+        int obstacleLayers = 0;
+        for (int dy = 0; dy < 5; dy++) {
+            BlockPos check = support.offset(0, dy, 0);
+            if (!level().getBlockState(check)
+                    .getCollisionShape(level(), check).isEmpty()) {
+                obstacleLayers++;
+            } else if (obstacleLayers > 0) {
                 break;
             }
         }
-        return getY() + (layers >= 2 ? 3.0 : 2.0);
+        return getY() + Math.max(2.0, obstacleLayers + 1.0);
     }
 
     // Procura a parede numa área maior ao redor do macaco.
