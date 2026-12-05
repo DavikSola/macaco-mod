@@ -88,6 +88,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private int edgeExitAttempts = 0;
     // Evita alternar a pose por um único tick quando a detecção da copa falha.
     private int leafSupportGraceTicks = 0;
+    // Aguarda um pouco quando não encontra rota sob a copa; depois solta e cai.
+    private int leafNoRouteTicks = 0;
+    private static final int LEAF_ROUTE_TIMEOUT_TICKS = 60;
     // Ponto seguro encontrado atrás do macaco para pousar sobre a copa.
     private double leafLandingX = 0;
     private double leafLandingY = 0;
@@ -321,15 +324,15 @@ public class MacacoEntity extends Animal implements GeoEntity {
         double headY = this.getY() + this.getBbHeight() + 0.02;
         double[][] offsets = {
             {0, 0},
-            {0.30, 0}, {-0.30, 0},
-            {0, 0.30}, {0, -0.30},
-            {0.22, 0.22}, {0.22, -0.22},
-            {-0.22, 0.22}, {-0.22, -0.22}
+            {0.12, 0}, {-0.12, 0},
+            {0, 0.12}, {0, -0.12},
+            {0.10, 0.10}, {0.10, -0.10},
+            {-0.10, 0.10}, {-0.10, -0.10}
         };
 
-        // Aceita folhas ligeiramente acima ou abaixo do topo do corpo,
-        // acompanhando copas irregulares sem detectar folhas distantes.
-        for (double height = -0.20; height <= 0.80; height += 0.20) {
+        // Só reconhece folhas praticamente encostadas no topo do corpo.
+        // Não considera folhas que estejam a quase um bloco de distância.
+        for (double height = -0.08; height <= 0.12; height += 0.10) {
             for (double[] offset : offsets) {
                 BlockPos pos = BlockPos.containing(
                         this.getX() + offset[0],
@@ -636,7 +639,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
     private boolean hasCanopySupportAt(double x, double z) {
         double headY = getY() + getBbHeight() + 0.02;
-        for (double dy = -0.20; dy <= 0.60; dy += 0.20) {
+        // A folha precisa estar junto ao topo da hitbox, nunca um bloco acima.
+        for (double dy = -0.08; dy <= 0.12; dy += 0.10) {
             BlockPos candidate = BlockPos.containing(x, headY + dy, z);
             if (level().getBlockState(candidate).is(BlockTags.LEAVES)
                     && isPartOfCanopy(candidate)) {
@@ -906,10 +910,18 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         if (support == null) {
-            // Não anda no vazio enquanto aguarda a confirmação de que saiu da copa.
+            // Perdeu a referência das folhas: para, fica em IDLE e aguarda.
+            // Se não recuperar uma rota em 3 segundos, libera a gravidade e cai.
             setLeafMoving(false);
+            leafDirection = Vec3.ZERO;
+            leafDirectionTimer = 0;
+            leafNoRouteTicks++;
+            if (leafNoRouteTicks >= LEAF_ROUTE_TIMEOUT_TICKS) {
+                dropAndRetryTree();
+            }
             return;
         }
+        leafNoRouteTicks = 0;
 
         // Recalcula o rumo periodicamente para explorar a copa e procurar suas bordas.
         if (leafDirectionTimer > 0) leafDirectionTimer--;
@@ -918,6 +930,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
             if (nextDirection.lengthSqr() > 0.001) {
                 leafDirection = nextDirection;
+                leafNoRouteTicks = 0;
             }
             // Mantém o rumo por tempo suficiente para atravessar a copa,
             // em vez de recalcular a direção e balançar de um lado para o outro.
@@ -925,7 +938,12 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         if (leafDirection.lengthSqr() < 0.001) {
+            // Nenhuma folha vizinha com espaço livre: aguarda sem animar.
             setLeafMoving(false);
+            leafNoRouteTicks++;
+            if (leafNoRouteTicks >= LEAF_ROUTE_TIMEOUT_TICKS) {
+                dropAndRetryTree();
+            }
             return;
         }
 
@@ -964,7 +982,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafDirectionTimer = 18;
                 setLeafMoving(true);
             } else {
-                dropAndRetryTree();
+                // Não existe saída por aqui. Aguarda e procura novamente;
+                // só cai se continuar sem nenhuma rota por tempo suficiente.
+                setLeafMoving(false);
+                leafNoRouteTicks++;
+                if (leafNoRouteTicks >= LEAF_ROUTE_TIMEOUT_TICKS) {
+                    dropAndRetryTree();
+                }
             }
             return;
         }
@@ -1317,8 +1341,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         && hasCanopySupportAt(nextX, nextZ)) {
                     this.move(MoverType.SELF, movement);
                 } else {
+                    // Reavalia os blocos ao redor no próximo tick para procurar outro caminho.
                     setLeafMoving(false);
                     leafDirectionTimer = 0;
+                    leafNoRouteTicks++;
                     this.setDeltaMovement(Vec3.ZERO);
                 }
             }
@@ -1384,7 +1410,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 // de detecção, evitando tremedeira ao passar entre folhas.
                 boolean underLeaves = sleepPhase == 0 &&
                         (hasLeafSupport || (isWalkingUnderLeaves()
-                                && leafSupportGraceTicks > 0));
+                                && (leafSupportGraceTicks > 0 || leafNoRouteTicks > 0)));
 
                 if (underLeaves) {
                     autoClimbingTree = false;
@@ -1499,7 +1525,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     }
 
                     if (this.isWalkingUnderLeaves()) {
-                        return state.setAndContinue(RUN);
+                        // Sem rota detectada, fica parado em IDLE enquanto procura novamente.
+                        return state.setAndContinue(isLeafMoving() ? RUN : IDLE);
                     }
                     if (this.onClimbable()) {
                         return state.setAndContinue(RUN);
