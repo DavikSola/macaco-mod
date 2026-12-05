@@ -317,19 +317,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return best;
     }
 
-    private BlockPos getLeafSupportAbove() {
-        // Só reconhece a parte inferior de uma copa quando o macaco está
-        // escalando uma árvore, já está pendurado ou está saindo pela borda.
-        // Isso evita ficar de cabeça para baixo ao simplesmente caminhar no chão.
-        boolean attachedToTree = isWalkingUnderLeaves()
-                || leafClimbPhase != 0
-                || autoClimbingTree
-                || (this.horizontalCollision && getAdjacentLogDirection() != null);
-        if (sleepPhase != 0 || (this.onGround() && !attachedToTree)) {
-            return null;
-        }
-
-        double headY = this.getY() + this.getBbHeight() + 0.02;
+    private BlockPos findLeafDirectlyAbove(double x, double z) {
+        // A cabeça do macaco fica abaixo da folha. O bloco de folhas costuma
+        // estar no próximo Y inteiro, não no mesmo bloco da cabeça.
+        double headY = getY() + getBbHeight();
+        int firstLeafY = (int)Math.floor(headY);
         double[][] offsets = {
             {0, 0},
             {0.12, 0}, {-0.12, 0},
@@ -338,32 +330,35 @@ public class MacacoEntity extends Animal implements GeoEntity {
             {-0.10, 0.10}, {-0.10, -0.10}
         };
 
-        // Só reconhece folhas praticamente encostadas no topo do corpo.
-        // Não considera folhas que estejam a quase um bloco de distância.
-        for (double height = -0.08; height <= 0.12; height += 0.10) {
+        // Verifica o bloco imediatamente acima e também o nível atual,
+        // tolerando pequenas diferenças de posição da hitbox ao escalar.
+        for (int dy = 0; dy <= 1; dy++) {
+            int leafY = firstLeafY + dy;
+            double gap = leafY - headY;
+            if (gap < -0.08 || gap > 0.55) continue;
+
             for (double[] offset : offsets) {
                 BlockPos pos = BlockPos.containing(
-                        this.getX() + offset[0],
-                        headY + height,
-                        this.getZ() + offset[1]
-                );
-
-                // Folhas próximas ao chão nunca contam como copa.
-                int feetBlockY = BlockPos.containing(
-                        this.getX(), this.getY(), this.getZ()
-                ).getY();
-                if (pos.getY() < feetBlockY + 2) {
-                    continue;
-                }
-
-                if (this.level().getBlockState(pos).is(BlockTags.LEAVES)
+                        x + offset[0], leafY, z + offset[1]);
+                if (level().getBlockState(pos).is(BlockTags.LEAVES)
                         && isPartOfCanopy(pos)) {
                     return pos;
                 }
             }
         }
-
         return null;
+    }
+
+    private BlockPos getLeafSupportAbove() {
+        boolean attachedToTree = isWalkingUnderLeaves()
+                || leafClimbPhase != 0
+                || autoClimbingTree
+                || (this.horizontalCollision && getAdjacentLogDirection() != null);
+        if (sleepPhase != 0 || (this.onGround() && !attachedToTree)) {
+            return null;
+        }
+
+        return findLeafDirectlyAbove(getX(), getZ());
     }
 
     // Uma folha só conta como copa se houver continuidade ao redor dela.
@@ -672,16 +667,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
     }
 
     private boolean hasCanopySupportAt(double x, double z) {
-        double headY = getY() + getBbHeight() + 0.02;
-        // A folha precisa estar junto ao topo da hitbox, nunca um bloco acima.
-        for (double dy = -0.08; dy <= 0.12; dy += 0.10) {
-            BlockPos candidate = BlockPos.containing(x, headY + dy, z);
-            if (level().getBlockState(candidate).is(BlockTags.LEAVES)
-                    && isPartOfCanopy(candidate)) {
-                return true;
-            }
-        }
-        return false;
+        // Usa exatamente a mesma detecção da folha acima da cabeça,
+        // inclusive o bloco imediatamente acima do nível da entidade.
+        return findLeafDirectlyAbove(x, z) != null;
     }
 
     private boolean hasLeafAtNearbyHeight(BlockPos pos) {
