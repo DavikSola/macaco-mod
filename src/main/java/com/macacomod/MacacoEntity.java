@@ -81,6 +81,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // 2 = andando sobre a parte superior
     private int leafClimbPhase = 0;
     private double leafClimbTargetY = 0;
+    // Distância horizontal obrigatória antes de iniciar a subida pela borda.
+    private double edgeForwardRemaining = 0;
     private double leafClimbStartX = 0;
     private double leafClimbStartZ = 0;
     private boolean leavingCanopyEdge = false;
@@ -395,6 +397,29 @@ public class MacacoEntity extends Animal implements GeoEntity {
         );
     }
 
+    // Verifica também o espaço à frente da cabeça, não apenas os pés/corpo.
+    // O pequeno avanço faz a IA detectar um bloco antes de tentar atravessá-lo.
+    private boolean hasHeadClearance(double dx, double dy, double dz) {
+        double forwardX = dx;
+        double forwardZ = dz;
+        double length = Math.sqrt(forwardX * forwardX + forwardZ * forwardZ);
+        if (length > 0.001) {
+            forwardX = forwardX / length * 0.22;
+            forwardZ = forwardZ / length * 0.22;
+        }
+        net.minecraft.world.phys.AABB moved = getBoundingBox().move(
+                dx + forwardX, dy, dz + forwardZ);
+        net.minecraft.world.phys.AABB headArea = new net.minecraft.world.phys.AABB(
+                moved.minX + 0.015,
+                moved.minY + getBbHeight() * 0.58,
+                moved.minZ + 0.015,
+                moved.maxX - 0.015,
+                moved.maxY + 0.04,
+                moved.maxZ - 0.015
+        );
+        return level().noCollision(this, headArea);
+    }
+
     private boolean hasClearHorizontalRoute(Vec3 direction, double distance) {
         if (direction.lengthSqr() < 0.001) return false;
         Vec3 dir = direction.normalize();
@@ -637,6 +662,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // depois a IA pode procurar outra árvore ou outro lado da mesma copa.
     private void dropAndRetryTree() {
         leafClimbPhase = 0;
+        edgeForwardRemaining = 0;
         hasLeafLandingTarget = false;
         autoClimbingTree = false;
         leavingCanopyEdge = false;
@@ -894,7 +920,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafDirection = exit;
                 leafClimbStartX = getX();
                 leafClimbStartZ = getZ();
-                leafClimbTargetY = getCanopyExitHeight(support, exit);
+                leafClimbTargetY = getY() + 1.0;
+                edgeForwardRemaining = 1.0;
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
@@ -995,7 +1022,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafDirection = exit;
                 leafClimbStartX = getX();
                 leafClimbStartZ = getZ();
-                leafClimbTargetY = getCanopyExitHeight(support, exit);
+                leafClimbTargetY = getY() + 1.0;
+                edgeForwardRemaining = 1.0;
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
@@ -1126,6 +1154,35 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         if (leafClimbPhase == 1) {
+            // Primeiro avança um bloco inteiro para fora da borda. Só depois
+            // procura a parede e calcula quantos blocos precisa subir.
+            if (edgeForwardRemaining > 0.001) {
+                Vec3 forward = leafDirection.lengthSqr() > 0.001
+                        ? leafDirection.normalize() : Vec3.ZERO;
+                if (forward.lengthSqr() < 0.001) {
+                    dropAndRetryTree();
+                    return;
+                }
+                double step = Math.min(getMovementStep(), edgeForwardRemaining);
+                double dx = forward.x * step;
+                double dz = forward.z * step;
+                if (!hasClearance(dx, 0, dz) || !hasHeadClearance(dx, 0, dz)) {
+                    // Um bloco na frente da cabeça impede a passagem: solta e
+                    // rejeita esta árvore em vez de atravessar ou ficar preso.
+                    dropAndRetryTree();
+                    return;
+                }
+                setPos(getX() + dx, getY(), getZ() + dz);
+                edgeForwardRemaining -= step;
+                setDeltaMovement(Vec3.ZERO);
+                if (edgeForwardRemaining <= 0.001) {
+                    edgeForwardRemaining = 0;
+                    BlockPos frontColumn = BlockPos.containing(getX(), getY(), getZ());
+                    leafClimbTargetY = getCanopyExitHeight(frontColumn, forward);
+                }
+                return;
+            }
+
             // A subida lateral pode começar mesmo com uma folha ainda sobre o macaco.
             // O corpo já fica ereto e sobe encostado na lateral da copa.
             leavingCanopyEdge = false;
@@ -1183,7 +1240,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 double nextY = Math.min(this.getY() + getMovementStep(), leafClimbTargetY);
                 double stepY = nextY - this.getY();
                 if (stepY > 0
-                        && hasClearClimbPath(correctionX, correctionZ, stepY)) {
+                        && hasClearClimbPath(correctionX, correctionZ, stepY)
+                        && hasHeadClearance(correctionX, stepY, correctionZ)) {
                     this.setPos(this.getX() + correctionX, nextY, this.getZ() + correctionZ);
                 } else {
                     // Se a parede terminou ou ficou bloqueada, procura outra borda.
@@ -1373,6 +1431,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 // Não ultrapassa a última folha: só avança se a próxima posição
                 // também estiver apoiada por uma copa contínua.
                 if (hasClearance(movement.x, 0, movement.z)
+                        && hasHeadClearance(movement.x, 0, movement.z)
                         && hasCanopySupportAt(nextX, nextZ)) {
                     leafNoRouteTicks = 0;
                     this.move(MoverType.SELF, movement);
