@@ -382,6 +382,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // Uma folha só conta como copa se houver continuidade ao redor dela.
     // Isso distingue a parte inferior de uma copa de uma folha solitária.
     private boolean isPartOfCanopy(BlockPos leaf) {
+        // Não considera copa escalável quando a folha está praticamente no chão.
+        if (!isHighEnoughCanopyLeaf(leaf)) return false;
+
         int neighboringLeaves = 0;
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
@@ -958,8 +961,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafDirection = exit;
                 leafClimbStartX = getX();
                 leafClimbStartZ = getZ();
+                // Começa a subir assim que toca a borda, sem avançar um bloco.
                 leafClimbTargetY = getY() + 1.0;
-                edgeForwardRemaining = 0.06;
+                edgeForwardRemaining = 0.0;
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
@@ -990,10 +994,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     setLeafMoving(true);
                     leafDirectionTimer = 0;
                 } else {
-                    // A subida avança 0.10 por tick em travel(); aumentar o
-                    // alvo mais que isso fazia o destino fugir e impedia
-                    // a busca por um ponto de pouso de terminar.
-                    leafClimbTargetY += getMovementStep();
+                    // Sem uma folha alcançável no topo, não continua subindo
+                    // sem destino: abandona a borda e procura outra árvore.
+                    dropAndRetryTree();
+                    return;
                 }
             }
             return;
@@ -1060,8 +1064,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafDirection = exit;
                 leafClimbStartX = getX();
                 leafClimbStartZ = getZ();
+                // Começa a subir assim que toca a borda, sem avançar um bloco.
                 leafClimbTargetY = getY() + 1.0;
-                edgeForwardRemaining = 0.06;
+                edgeForwardRemaining = 0.0;
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
@@ -1282,29 +1287,15 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         && hasHeadClearance(correctionX, stepY, correctionZ)) {
                     this.setPos(this.getX() + correctionX, nextY, this.getZ() + correctionZ);
                 } else {
-                    // Se a parede terminou ou ficou bloqueada, procura outra borda.
-                    Vec3 alternate = findClearCanopyExit();
-                    if (alternate.lengthSqr() > 0.001) {
-                        leafDirection = alternate;
-                        leavingCanopyEdge = true;
-                        edgeExitAttempts = 0;
-                        setWalkingUnderLeaves(false);
-                    } else {
-                        dropAndRetryTree();
-                    }
+                    // A parede está bloqueada: não tenta avançar para fora da copa.
+                    dropAndRetryTree();
+                    return;
                 }
             } else {
                 setClimbingLeafWall(false);
-                // Sem parede e sem saída livre: cai naturalmente e tenta outro local.
-                Vec3 alternate = findClearCanopyExit();
-                if (alternate.lengthSqr() > 0.001) {
-                    leafDirection = alternate;
-                    leavingCanopyEdge = true;
-                    edgeExitAttempts = 0;
-                    setWalkingUnderLeaves(true);
-                } else {
-                    dropAndRetryTree();
-                }
+                // Sem parede escalável ao tocar a borda, solta e cai.
+                dropAndRetryTree();
+                return;
             }
             this.setDeltaMovement(Vec3.ZERO);
             return;
