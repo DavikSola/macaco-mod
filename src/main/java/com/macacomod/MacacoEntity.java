@@ -91,6 +91,14 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // Aguarda um pouco quando não encontra rota sob a copa; depois solta e cai.
     private int leafNoRouteTicks = 0;
     private static final int LEAF_ROUTE_TIMEOUT_TICKS = 60;
+    // Evita insistir na mesma árvore depois de uma copa sem rota.
+    private int rejectedTreeTicks = 0;
+    private int rejectedTreeX = Integer.MIN_VALUE;
+    private int rejectedTreeZ = Integer.MIN_VALUE;
+    private int activeTreeX = Integer.MIN_VALUE;
+    private int activeTreeZ = Integer.MIN_VALUE;
+    private int activeTreeTopY = Integer.MIN_VALUE;
+    private Vec3 preferredCanopyDirection = Vec3.ZERO;
     // Ponto seguro encontrado atrás do macaco para pousar sobre a copa.
     private double leafLandingX = 0;
     private double leafLandingY = 0;
@@ -551,13 +559,18 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // embaixo dela. A busca inclui folhas à frente/lado do tronco, não só
     // folhas diretamente sobre a cabeça do macaco.
     private BlockPos findCanopyEntrySupport() {
+        if (activeTreeX == Integer.MIN_VALUE || activeTreeTopY == Integer.MIN_VALUE) {
+            return null;
+        }
         BlockPos best = null;
         double bestScore = Double.MAX_VALUE;
-        for (int dx = -2; dx <= 2; dx++) {
-            for (int dz = -2; dz <= 2; dz++) {
-                for (int dy = 0; dy <= 4; dy++) {
-                    BlockPos leaf = BlockPos.containing(getX(), getY(), getZ())
-                            .offset(dx, dy + 1, dz);
+        // Só procura a copa da árvore cujo tronco foi alcançado; a busca
+        // começa acima do último bloco de madeira, nunca em folhas de outra árvore.
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                for (int dy = 1; dy <= 7; dy++) {
+                    BlockPos leaf = new BlockPos(activeTreeX + dx, activeTreeTopY + dy,
+                            activeTreeZ + dz);
                     if (!level().getBlockState(leaf).is(BlockTags.LEAVES)
                             || !isPartOfCanopy(leaf)) continue;
 
@@ -625,6 +638,15 @@ public class MacacoEntity extends Animal implements GeoEntity {
         setLeafMoving(false);
         leafDirection = Vec3.ZERO;
         leafDirectionTimer = 0;
+        if (activeTreeX != Integer.MIN_VALUE) {
+            rejectedTreeX = activeTreeX;
+            rejectedTreeZ = activeTreeZ;
+            rejectedTreeTicks = 600; // 30 segundos para escolher outra árvore.
+        }
+        activeTreeX = Integer.MIN_VALUE;
+        activeTreeZ = Integer.MIN_VALUE;
+        activeTreeTopY = Integer.MIN_VALUE;
+        preferredCanopyDirection = Vec3.ZERO;
         setNoGravity(false);
         setDeltaMovement(0.0, -0.12, 0.0);
     }
@@ -1012,6 +1034,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (cooldown > 0) { cooldown--; return false; }
             if (level().isClientSide() || sleepPhase != 0
                     || isWalkingUnderLeaves() || leafClimbPhase != 0) return false;
+            if (rejectedTreeTicks > 0) return false;
             BlockPos origin = blockPosition();
             BlockPos best = null;
             double bestDistance = 576.0;
@@ -1020,6 +1043,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     origin.offset(-16, -4, -16), origin.offset(16, 24, 16))) {
                 if (!level().getBlockState(pos).is(BlockTags.LOGS)
                         || !isQualifiedTree(pos)) continue;
+                // Após falhar numa copa estreita, procura outra árvore em vez
+                // de voltar imediatamente ao mesmo tronco.
+                if (rejectedTreeX != Integer.MIN_VALUE
+                        && Math.abs(pos.getX() - rejectedTreeX) <= 4
+                        && Math.abs(pos.getZ() - rejectedTreeZ) <= 4) continue;
                 double distance = distanceToSqr(pos.getX()+0.5, pos.getY()+0.5, pos.getZ()+0.5);
                 if (distance > 0.50 && distance < bestDistance) {
                     bestDistance = distance;
@@ -1051,6 +1079,17 @@ public class MacacoEntity extends Animal implements GeoEntity {
         @Override
         public void start() {
             autoClimbingTree = false;
+            activeTreeX = targetLog.getX();
+            activeTreeZ = targetLog.getZ();
+            activeTreeTopY = targetLog.getY();
+            while (activeTreeTopY < level().getMaxY()
+                    && level().getBlockState(new BlockPos(activeTreeX,
+                            activeTreeTopY + 1, activeTreeZ)).is(BlockTags.LOGS)) {
+                activeTreeTopY++;
+            }
+            preferredCanopyDirection = new Vec3(
+                    targetX - (activeTreeX + 0.5), 0,
+                    targetZ - (activeTreeZ + 0.5)).normalize();
             getNavigation().moveTo(targetX, targetLog.getY(), targetZ, 1.25);
         }
 
@@ -1245,7 +1284,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     autoClimbingTree = false;
                     setWalkingUnderLeaves(true);
                     setNoGravity(true);
-                    setLeafMoving(true);
+                    // Ao alcançar a folha no alto, começa recuando para longe
+                    // do tronco, evitando avançar contra a madeira da copa.
+                    leafDirection = preferredCanopyDirection.lengthSqr() > 0.001
+                            ? preferredCanopyDirection : Vec3.ZERO;
+                    setLeafMoving(leafDirection.lengthSqr() > 0.001);
                     leafDirectionTimer = 0;
                 }
                 this.setDeltaMovement(Vec3.ZERO);
@@ -1278,8 +1321,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     this.setDeltaMovement(Vec3.ZERO);
                     return;
                 }
-                autoClimbingTree = false;
-                setNoGravity(false);
+                // Chegou ao fim da madeira sem encontrar folhas pertencentes
+                // a esta árvore: abandona e registra a árvore como sem saída.
+                dropAndRetryTree();
+                return;
             } else {
                 float climbYaw = (float)(Math.atan2(-trunkDirection.x,
                         trunkDirection.z) * 180.0 / Math.PI);
@@ -1322,8 +1367,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     return;
                 }
 
-                autoClimbingTree = false;
-                setNoGravity(false);
+                dropAndRetryTree();
+                return;
             }
         }
 
@@ -1397,6 +1442,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
         updateSleep();
 
         if (!this.level().isClientSide()) {
+            if (rejectedTreeTicks > 0) {
+                rejectedTreeTicks--;
+                if (rejectedTreeTicks == 0) {
+                    rejectedTreeX = Integer.MIN_VALUE;
+                    rejectedTreeZ = Integer.MIN_VALUE;
+                }
+            }
             if (leafClimbPhase == 0) {
                 boolean hasLeafSupport = getLeafSupportAbove() != null;
                 if (hasLeafSupport) {
