@@ -929,27 +929,17 @@ public class MacacoEntity extends Animal implements GeoEntity {
             return;
         }
 
-        // Detecta a borda usando o suporte real embaixo da copa, na altura
-        // do corpo. Não basta encontrar qualquer folha em um bloco próximo:
-        // folhas laterais ou em outro nível não significam que a copa continua.
+        // Detecta a borda pelo contato da frente da caixa de colisão
+        // com a última folha. O centro ainda precisa estar apoiado na copa;
+        // assim o macaco só inicia a subida quando chega fisicamente à borda.
         Vec3 forward = leafDirection.normalize();
-        boolean supportNear = hasCanopySupportAt(
-                getX() + forward.x * 0.45,
-                getZ() + forward.z * 0.45
+        double frontOffset = getBbWidth() * 0.5 + 0.025;
+        boolean supportAtCenter = hasCanopySupportAt(getX(), getZ());
+        boolean supportAtFront = hasCanopySupportAt(
+                getX() + forward.x * frontOffset,
+                getZ() + forward.z * frontOffset
         );
-        boolean supportMiddle = hasCanopySupportAt(
-                getX() + forward.x * 0.90,
-                getZ() + forward.z * 0.90
-        );
-        boolean supportFar = hasCanopySupportAt(
-                getX() + forward.x * 1.35,
-                getZ() + forward.z * 1.35
-        );
-
-        // Só considera borda quando a copa realmente termina à frente em
-        // três verificações consecutivas. Isso evita sair antes da hora
-        // em copas irregulares ou com folhas em alturas diferentes.
-        boolean reachedEdge = !supportNear && !supportMiddle && !supportFar;
+        boolean reachedEdge = supportAtCenter && !supportAtFront;
 
         if (reachedEdge) {
             Vec3 exit = findClearCanopyExit();
