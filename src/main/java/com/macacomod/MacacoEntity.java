@@ -402,41 +402,6 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return true;
     }
 
-    // Na copa, também trata troncos próximos como obstáculos de rota,
-    // mesmo quando ainda não encostam na caixa de colisão do macaco.
-    // Verifica a faixa acima e abaixo do corpo antes de escolher/seguir um rumo.
-    private boolean hasWoodBlockingCanopyRoute(Vec3 direction, double distance) {
-        if (direction.lengthSqr() < 0.001 || distance <= 0.0) return false;
-
-        Vec3 dir = direction.normalize();
-        Vec3 side = new Vec3(-dir.z, 0, dir.x);
-        double halfWidth = Math.max(0.20, getBbWidth() * 0.45);
-        int steps = Math.max(1, (int)Math.ceil(distance / 0.10));
-        int verticalRange = (int)Math.ceil(getBbHeight()) + 1;
-        int baseY = BlockPos.containing(getX(), getY(), getZ()).getY();
-
-        for (int i = 1; i <= steps; i++) {
-            double progress = distance * i / steps;
-            double centerX = getX() + dir.x * progress;
-            double centerZ = getZ() + dir.z * progress;
-
-            for (double lateral : new double[]{-halfWidth, 0.0, halfWidth}) {
-                double checkX = centerX + side.x * lateral;
-                double checkZ = centerZ + side.z * lateral;
-
-                // Um bloco abaixo e um acima da altura ocupada pelo corpo.
-                for (int dy = -1; dy <= verticalRange; dy++) {
-                    BlockPos check = BlockPos.containing(
-                            checkX, baseY + dy, checkZ);
-                    if (level().getBlockState(check).is(BlockTags.LOGS)) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
-    }
-
     private int countNearbyLeafSupports(BlockPos center) {
         int count = 0;
         for (int dx = -1; dx <= 1; dx++) {
@@ -483,10 +448,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
             // Madeira à frente não vira alvo de escalada: escolhe outra
             // direção se o corpo não conseguir contornar pela copa.
-            if (!hasClearHorizontalRoute(candidate, 0.30)
-                    || hasWoodBlockingCanopyRoute(candidate, 0.30)) {
-                continue;
-            }
+            if (!hasClearHorizontalRoute(candidate, 0.30)) continue;
 
             // Procura progressivamente regiões menos densas, aproximando-se
             // da borda da copa em vez de circular apenas pelo centro.
@@ -1362,7 +1324,6 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 // Não ultrapassa a última folha: só avança se a próxima posição
                 // também estiver apoiada por uma copa contínua.
                 if (hasClearance(movement.x, 0, movement.z)
-                        && !hasWoodBlockingCanopyRoute(leafDirection, getMovementStep())
                         && hasCanopySupportAt(nextX, nextZ)) {
                     this.move(MoverType.SELF, movement);
                 } else {
