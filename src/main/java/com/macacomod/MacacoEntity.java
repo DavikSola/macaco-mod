@@ -866,16 +866,20 @@ public class MacacoEntity extends Animal implements GeoEntity {
         Vec3 backward = forward.scale(-1.0);
         Vec3 side = new Vec3(-backward.z, 0, backward.x);
 
-        // Olha para trás e procura o primeiro ponto seguro a um bloco.
-        // O deslocamento até ele acontece gradualmente, sem teleporte.
-        for (double distance : new double[]{1.0}) {
-            for (double lateral : new double[]{0.0, -0.30, 0.30}) {
-                double x = getX() + backward.x * distance + side.x * lateral;
-                double z = getZ() + backward.z * distance + side.z * lateral;
-                int baseY = BlockPos.containing(x, getY(), z).getY();
+        // Primeiro tenta entrar para trás na mesma altura da copa.
+        // Só procura uma folha mais alta se não existir pouso no nível atual:
+        // assim a "escadinha" acontece apenas quando a copa realmente exige.
+        double[] distances = {0.80, 1.0, 1.20};
+        int[] heightOffsets = {0, 1, -1, 2, -2};
 
-                for (int dy = -2; dy <= 2; dy++) {
-                    BlockPos leaf = BlockPos.containing(x, baseY + dy - 1, z);
+        for (int heightOffset : heightOffsets) {
+            for (double distance : distances) {
+                for (double lateral : new double[]{0.0, -0.25, 0.25}) {
+                    double x = getX() + backward.x * distance + side.x * lateral;
+                    double z = getZ() + backward.z * distance + side.z * lateral;
+                    int baseY = BlockPos.containing(x, getY(), z).getY();
+                    BlockPos leaf = BlockPos.containing(x, baseY + heightOffset - 1, z);
+
                     if (!level().getBlockState(leaf).is(BlockTags.LEAVES)
                             || !isPartOfCanopy(leaf)) {
                         continue;
@@ -892,10 +896,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         continue;
                     }
 
-                    // Não atravessa blocos: valida o trajeto em pequenos passos.
+                    // Confere todo o trajeto em passos curtos para não atravessar
+                    // a lateral da copa nem subir diagonalmente através de blocos.
                     boolean routeClear = true;
                     double routeLength = Math.sqrt(moveX * moveX + moveY * moveY + moveZ * moveZ);
-                    int steps = Math.max(1, (int)Math.ceil(routeLength / 0.20));
+                    int steps = Math.max(1, (int)Math.ceil(routeLength / 0.12));
                     for (int step = 1; step <= steps; step++) {
                         double fraction = (double) step / steps;
                         if (!hasClearance(moveX * fraction, moveY * fraction, moveZ * fraction)) {
@@ -914,16 +919,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
             }
         }
 
-        // Se não houver folhas atrás, recua exatamente um bloco até a borda.
-        // Ao terminar esse passo, a gravidade assume e ele volta ao movimento normal.
-        if (hasClearHorizontalRoute(backward, 1.0)) {
-            leafLandingX = getX() + backward.x;
-            leafLandingY = getY();
-            leafLandingZ = getZ() + backward.z;
-            hasLeafLandingTarget = true;
-            return true;
-        }
-
+        // Sem folha segura atrás, não encerra a subida no vazio.
+        // A fase lateral pode subir mais um pequeno trecho e procurar novamente.
         hasLeafLandingTarget = false;
         return false;
     }
