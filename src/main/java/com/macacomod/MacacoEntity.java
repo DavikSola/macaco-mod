@@ -270,6 +270,42 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return null;
     }
 
+    private Vec3 findAlternateLogDirection(Vec3 blockedDirection) {
+        int[][] directions = {
+            {1, 0}, {-1, 0}, {0, 1}, {0, -1},
+            {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
+        };
+        Vec3 best = Vec3.ZERO;
+        double bestScore = Double.MAX_VALUE;
+        for (int[] d : directions) {
+            Vec3 candidate = new Vec3(d[0], 0, d[1]).normalize();
+            if (blockedDirection != null && candidate.dot(blockedDirection) > 0.8) {
+                continue;
+            }
+            double mx = candidate.x * getMovementStep();
+            double mz = candidate.z * getMovementStep();
+            if (!hasClearance(mx, 0, mz)) continue;
+
+            boolean connectedLog = false;
+            for (int dy = 0; dy <= 2 && !connectedLog; dy++) {
+                BlockPos check = BlockPos.containing(
+                        getX() + candidate.x * 0.70,
+                        getY() + 0.5 + dy * 0.8,
+                        getZ() + candidate.z * 0.70);
+                connectedLog = level().getBlockState(check).is(BlockTags.LOGS);
+            }
+            if (!connectedLog) continue;
+
+            double score = blockedDirection == null
+                    ? 0.0 : candidate.dot(blockedDirection);
+            if (score < bestScore) {
+                bestScore = score;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
     private BlockPos getLeafSupportAbove() {
         // Só reconhece a parte inferior de uma copa quando o macaco está
         // escalando uma árvore, já está pendurado ou está saindo pela borda.
@@ -793,6 +829,16 @@ public class MacacoEntity extends Animal implements GeoEntity {
             }
         }
 
+        // Se não houver folhas atrás, recua exatamente um bloco até a borda.
+        // Ao terminar esse passo, a gravidade assume e ele volta ao movimento normal.
+        if (hasClearHorizontalRoute(backward, 1.0)) {
+            leafLandingX = getX() + backward.x;
+            leafLandingY = getY();
+            leafLandingZ = getZ() + backward.z;
+            hasLeafLandingTarget = true;
+            return true;
+        }
+
         hasLeafLandingTarget = false;
         return false;
     }
@@ -1065,6 +1111,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     float newYaw = (float)(Math.atan2(-outward.x, outward.z)
                             * 180.0 / Math.PI);
                     turnSmoothly(newYaw, 8.0F);
+                } else {
+                    // Não continua tentando atravessar a parede bloqueada.
+                    wall = null;
                 }
             }
 
@@ -1229,7 +1278,23 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     return;
                 }
 
-                // A subida bloqueou: tenta localizar folhas próximas da copa.
+                // A subida vertical bloqueou: procura outro lado do tronco
+                // que tenha madeira conectada e espaço livre para o corpo.
+                Vec3 alternateTrunk = findAlternateLogDirection(trunkDirection);
+                if (alternateTrunk.lengthSqr() > 0.001) {
+                    double moveX = alternateTrunk.x * getMovementStep();
+                    double moveZ = alternateTrunk.z * getMovementStep();
+                    if (hasClearance(moveX, 0, moveZ)) {
+                        this.setPos(getX() + moveX, getY(), getZ() + moveZ);
+                        float alternateYaw = (float)(Math.atan2(-alternateTrunk.x,
+                                alternateTrunk.z) * 180.0 / Math.PI);
+                        turnSmoothly(alternateYaw, 10.0F);
+                        this.setDeltaMovement(Vec3.ZERO);
+                        return;
+                    }
+                }
+
+                // Se nenhum lado do tronco estiver livre, tenta localizar a copa.
                 canopySupport = findCanopyEntrySupport();
                 if (canopySupport != null) {
                     if (alignUnderCanopy(canopySupport)) {
