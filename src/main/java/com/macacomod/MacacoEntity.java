@@ -870,7 +870,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         // Só procura uma folha mais alta se não existir pouso no nível atual:
         // assim a "escadinha" acontece apenas quando a copa realmente exige.
         double[] distances = {0.80, 1.0, 1.20};
-        int[] heightOffsets = {0, 1, -1, 2, -2};
+        int[] heightOffsets = {0, 1, 2};
 
         for (int heightOffset : heightOffsets) {
             for (double distance : distances) {
@@ -886,6 +886,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     }
 
                     double landingY = leaf.getY() + 1.0;
+                    // A subida pela borda nunca pode escolher um pouso abaixo
+                    // da altura atual: o macaco só sobe ou recua na mesma altura.
+                    if (landingY < getY() - 0.02) continue;
                     double moveX = x - getX();
                     double moveY = landingY - getY();
                     double moveZ = z - getZ();
@@ -1250,8 +1253,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 double correctionZ = wallZ - this.getZ();
                 // Corrige somente a distância até a parede; a subida permanece vertical.
                 double correctionLength = Math.sqrt(correctionX * correctionX + correctionZ * correctionZ);
-                double maxCorrection = 0.035;
-                if (correctionLength > maxCorrection) {
+                double maxCorrection = Math.min(getMovementStep(), correctionLength);
+                if (correctionLength > maxCorrection && maxCorrection > 0.0) {
                     correctionX = correctionX / correctionLength * maxCorrection;
                     correctionZ = correctionZ / correctionLength * maxCorrection;
                 }
@@ -1326,8 +1329,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 } else {
                     double step = Math.min(getMovementStep(), distance);
                     double mx = dx / distance * step;
-                    double my = dy / distance * step;
+                    double my = Math.max(0.0, dy / distance * step);
                     double mz = dz / distance * step;
+                    // Nunca desce durante a transição para o topo da copa.
                     if (hasClearance(mx, my, mz)) {
                         this.setPos(getX() + mx, getY() + my, getZ() + mz);
                         float yaw = (float)(Math.atan2(-dx, dz) * 180.0 / Math.PI);
@@ -1645,9 +1649,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         return state.setAndContinue(EATING);
                     }
 
-                    // Mantém IDLE durante a transição cuidadosa pela borda e pouso no topo.
+                    // Usa RUN durante a escalada e o recuo para o topo, evitando a pose parada/flutuante.
                     if (leafClimbPhase == 1 || leafClimbPhase == 2) {
-                        return state.setAndContinue(IDLE);
+                        return state.setAndContinue(RUN);
                     }
 
                     if (this.isWalkingUnderLeaves()) {
