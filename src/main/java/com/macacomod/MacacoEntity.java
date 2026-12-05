@@ -788,6 +788,35 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
     // Procura a parede numa área maior ao redor do macaco.
     // A busca em profundidade, lateral e altura evita perder a borda em copas irregulares.
+    // Encontra o topo real da parede de folhas na borda. A escalada
+    // continua até ultrapassar a última folha, em vez de parar após um bloco.
+    private double getCanopyWallTopY(Vec3 outward) {
+        if (outward.lengthSqr() < 0.001) return getY() + 1.0;
+        Vec3 dir = outward.normalize();
+        Vec3 side = new Vec3(-dir.z, 0, dir.x);
+        int highestLeafY = Integer.MIN_VALUE;
+
+        for (double depth : new double[]{0.40, 0.60, 0.80}) {
+            for (double lateral : new double[]{-0.40, 0.0, 0.40}) {
+                for (int dy = 0; dy <= 10; dy++) {
+                    BlockPos candidate = BlockPos.containing(
+                            getX() - dir.x * depth + side.x * lateral,
+                            getY() + dy,
+                            getZ() - dir.z * depth + side.z * lateral
+                    );
+                    if (level().getBlockState(candidate).is(BlockTags.LEAVES)
+                            && isPartOfCanopy(candidate)) {
+                        highestLeafY = Math.max(highestLeafY, candidate.getY());
+                    }
+                }
+            }
+        }
+
+        return highestLeafY == Integer.MIN_VALUE
+                ? getY() + 1.0
+                : Math.max(getY() + 1.0, highestLeafY + 1.0);
+    }
+
     private BlockPos findLeafWallAnchor(Vec3 outward) {
         if (outward.lengthSqr() < 0.001) return null;
         Vec3 dir = outward.normalize();
@@ -970,7 +999,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafClimbStartX = getX();
                 leafClimbStartZ = getZ();
                 // Começa a subir assim que toca a borda, sem avançar um bloco.
-                leafClimbTargetY = getY() + 1.0;
+                leafClimbTargetY = getCanopyWallTopY(exit);
                 edgeForwardRemaining = 0.0;
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
@@ -1073,7 +1102,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafClimbStartX = getX();
                 leafClimbStartZ = getZ();
                 // Começa a subir assim que toca a borda, sem avançar um bloco.
-                leafClimbTargetY = getY() + 1.0;
+                leafClimbTargetY = getCanopyWallTopY(exit);
                 edgeForwardRemaining = 0.0;
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
