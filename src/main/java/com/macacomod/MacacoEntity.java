@@ -948,6 +948,14 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return false;
     }
 
+    // Ao chegar ao topo, o macaco está olhando para o tronco.
+    // O primeiro deslocamento deve ser para trás, afastando-se dele,
+    // antes de recalcular rotas para procurar a borda da copa.
+    private Vec3 getBackwardFromFacing() {
+        double yaw = getYRot() * Math.PI / 180.0;
+        return new Vec3(Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
+    }
+
     private void updateLeafCrawling() {
         BlockPos support = getLeafSupportAbove();
 
@@ -1275,19 +1283,32 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 double correctionZ = wallZ - this.getZ();
                 // Corrige somente a distância até a parede; a subida permanece vertical.
                 double correctionLength = Math.sqrt(correctionX * correctionX + correctionZ * correctionZ);
-                double maxCorrection = Math.min(getMovementStep(), correctionLength);
-                if (correctionLength > maxCorrection && maxCorrection > 0.0) {
-                    correctionX = correctionX / correctionLength * maxCorrection;
-                    correctionZ = correctionZ / correctionLength * maxCorrection;
+
+                // Primeiro encosta o corpo na lateral das folhas. Só começa
+                // a subir verticalmente quando a distância até a parede é mínima.
+                if (correctionLength > 0.045) {
+                    double alignStep = Math.min(getMovementStep(), correctionLength);
+                    double alignX = correctionX / correctionLength * alignStep;
+                    double alignZ = correctionZ / correctionLength * alignStep;
+                    if (hasClearance(alignX, 0, alignZ)
+                            && hasHeadClearance(alignX, 0, alignZ)) {
+                        this.setPos(this.getX() + alignX, this.getY(), this.getZ() + alignZ);
+                        this.setDeltaMovement(Vec3.ZERO);
+                        return;
+                    } else {
+                        dropAndRetryTree();
+                        return;
+                    }
                 }
+
                 double nextY = Math.min(this.getY() + getMovementStep(), leafClimbTargetY);
                 double stepY = nextY - this.getY();
                 if (stepY > 0
-                        && hasClearClimbPath(correctionX, correctionZ, stepY)
-                        && hasHeadClearance(correctionX, stepY, correctionZ)) {
-                    this.setPos(this.getX() + correctionX, nextY, this.getZ() + correctionZ);
+                        && hasClearClimbPath(0, 0, stepY)
+                        && hasHeadClearance(0, stepY, 0)) {
+                    this.setPos(this.getX(), nextY, this.getZ());
                 } else {
-                    // A parede está bloqueada: não tenta avançar para fora da copa.
+                    // A parede está bloqueada: não tenta atravessar as folhas.
                     dropAndRetryTree();
                     return;
                 }
@@ -1374,8 +1395,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     // Ao chegar ao alto, inicia obrigatoriamente pelo lado de trás
                     // (afastando-se do tronco). Mantém essa direção antes de
                     // permitir que a busca dinâmica escolha outra rota.
-                    leafDirection = preferredCanopyDirection.lengthSqr() > 0.001
-                            ? preferredCanopyDirection : Vec3.ZERO;
+                    leafDirection = getBackwardFromFacing();
                     setLeafMoving(leafDirection.lengthSqr() > 0.001);
                     leafDirectionTimer = 18;
                 }
@@ -1398,7 +1418,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     // Começa pelo lado de trás da árvore, afastando-se do tronco.
                     // Não recalcula a direção nos primeiros ticks para evitar
                     // que a IA escolha andar para a frente ao entrar na copa.
-                    leafDirection = preferredCanopyDirection;
+                    leafDirection = getBackwardFromFacing();
                     setLeafMoving(leafDirection.lengthSqr() > 0.001);
                     leafDirectionTimer = 18;
                     this.setDeltaMovement(Vec3.ZERO);
@@ -1445,7 +1465,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         autoClimbingTree = false;
                         setWalkingUnderLeaves(true);
                         setNoGravity(true);
-                        leafDirection = preferredCanopyDirection;
+                        leafDirection = getBackwardFromFacing();
                         setLeafMoving(leafDirection.lengthSqr() > 0.001);
                         leafDirectionTimer = 0;
                     }
