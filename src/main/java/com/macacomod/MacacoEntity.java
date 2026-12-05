@@ -1034,7 +1034,6 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (cooldown > 0) { cooldown--; return false; }
             if (level().isClientSide() || sleepPhase != 0
                     || isWalkingUnderLeaves() || leafClimbPhase != 0) return false;
-            if (rejectedTreeTicks > 0) return false;
             BlockPos origin = blockPosition();
             BlockPos best = null;
             double bestDistance = 576.0;
@@ -1278,7 +1277,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
         if (autoClimbingTree) {
             // A copa tem prioridade sobre a detecção lateral do tronco.
             // Isso impede que o macaco abandone a escalada antes de alcançar as folhas.
-            BlockPos canopySupport = findCanopyEntrySupport();
+            BlockPos canopySupport = getY() + getBbHeight() >= activeTreeTopY + 0.95
+                    ? findCanopyEntrySupport() : null;
             if (canopySupport != null) {
                 if (alignUnderCanopy(canopySupport)) {
                     autoClimbingTree = false;
@@ -1299,30 +1299,22 @@ public class MacacoEntity extends Animal implements GeoEntity {
             // alcançar as folhas e continuar até encontrar a borda.
             Vec3 trunkDirection = getAdjacentLogDirection();
             if (trunkDirection == null) {
-                // Se as folhas da copa já estão próximas, mantém a escalada ativa
-                // por mais alguns ticks para o detector de suporte encontrá-las.
-                BlockPos nearby = BlockPos.containing(
-                        getX(), getY() + getBbHeight() + 0.55, getZ());
-                boolean canopyNearby = false;
-                for (int dx = -1; dx <= 1 && !canopyNearby; dx++) {
-                    for (int dz = -1; dz <= 1 && !canopyNearby; dz++) {
-                        for (int dy = 0; dy <= 2; dy++) {
-                            BlockPos check = nearby.offset(dx, dy, dz);
-                            if (level().getBlockState(check).is(BlockTags.LEAVES)
-                                    && isPartOfCanopy(check)) {
-                                canopyNearby = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-                if (canopyNearby) {
+                // Sem contato com a madeira, só aceita a copa específica da árvore
+                // tocada e apenas depois de alcançar a altura do topo do tronco.
+                BlockPos ownCanopy = getY() + getBbHeight() >= activeTreeTopY + 0.95
+                        ? findCanopyEntrySupport() : null;
+                if (ownCanopy != null && alignUnderCanopy(ownCanopy)) {
+                    autoClimbingTree = false;
+                    setWalkingUnderLeaves(true);
                     setNoGravity(true);
+                    leafDirection = preferredCanopyDirection;
+                    setLeafMoving(leafDirection.lengthSqr() > 0.001);
+                    leafDirectionTimer = 0;
                     this.setDeltaMovement(Vec3.ZERO);
                     return;
                 }
-                // Chegou ao fim da madeira sem encontrar folhas pertencentes
-                // a esta árvore: abandona e registra a árvore como sem saída.
+                // Não usa folhas de árvores vizinhas como apoio. Sem o topo
+                // da madeira e sem a copa desta árvore, solta e tenta outra.
                 dropAndRetryTree();
                 return;
             } else {
@@ -1353,14 +1345,17 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     }
                 }
 
-                // Se nenhum lado do tronco estiver livre, tenta localizar a copa.
-                canopySupport = findCanopyEntrySupport();
+                // Só procura a copa desta árvore se já alcançou a altura final
+                // do tronco; antes disso não salta para folhas laterais.
+                canopySupport = getY() + getBbHeight() >= activeTreeTopY + 0.95
+                        ? findCanopyEntrySupport() : null;
                 if (canopySupport != null) {
                     if (alignUnderCanopy(canopySupport)) {
                         autoClimbingTree = false;
                         setWalkingUnderLeaves(true);
                         setNoGravity(true);
-                        setLeafMoving(true);
+                        leafDirection = preferredCanopyDirection;
+                        setLeafMoving(leafDirection.lengthSqr() > 0.001);
                         leafDirectionTimer = 0;
                     }
                     this.setDeltaMovement(Vec3.ZERO);
