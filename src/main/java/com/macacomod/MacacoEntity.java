@@ -916,7 +916,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             BlockPos wall = findLeafWallAnchor(candidate);
             if (wall == null) continue;
 
-            double sideOffset = 0.5 + getBbWidth() * 0.5 + 0.025;
+            double sideOffset = 0.5 + getBbWidth() * 0.5 + 0.12;
             double targetX = wall.getX() + 0.5 + candidate.x * sideOffset;
             double targetZ = wall.getZ() + 0.5 + candidate.z * sideOffset;
             double correctionX = targetX - getX();
@@ -1321,7 +1321,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             // e procura outra parede acessível em todas as direções.
             boolean currentRouteClear = false;
             if (wall != null) {
-                double testOffset = 0.5 + this.getBbWidth() * 0.5 + 0.025;
+                double testOffset = 0.5 + getBbWidth() * 0.5 + 0.12;
                 double testX = wall.getX() + 0.5 + outward.x * testOffset - getX();
                 double testZ = wall.getZ() + 0.5 + outward.z * testOffset - getZ();
                 double testLength = Math.sqrt(testX * testX + testZ * testZ);
@@ -1348,7 +1348,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
             if (wall != null) {
                 setClimbingLeafWall(true);
-                double sideOffset = 0.5 + this.getBbWidth() * 0.5 + 0.025;
+                double sideOffset = 0.5 + getBbWidth() * 0.5 + 0.12;
                 double wallX = wall.getX() + 0.5 + outward.x * sideOffset;
                 double wallZ = wall.getZ() + 0.5 + outward.z * sideOffset;
                 double correctionX = wallX - this.getX();
