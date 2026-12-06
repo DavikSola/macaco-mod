@@ -1089,10 +1089,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafClimbStartX = getX();
                 leafClimbStartZ = getZ();
                 leafClimbStartY = getY();
-                // Avança só um pequeno trecho ao alcançar a borda,
-                // para posicionar o corpo antes de iniciar a subida lateral.
                 leafClimbTargetY = getCanopyWallTopY(exit);
-                edgeForwardRemaining = 0.20;
+                edgeForwardRemaining = 0.0;
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
@@ -1199,15 +1197,23 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 && !supportAheadFar;
 
         if (reachedEdge) {
-            Vec3 exit = findClearCanopyExit();
+            // Mantém o rumo em que já caminhava e avança só 0,20 bloco.
+            // Não escolhe uma direção lateral nova ao tocar a borda.
+            Vec3 exit = forward;
+            double smallStepX = exit.x * 0.20;
+            double smallStepZ = exit.z * 0.20;
+            boolean forwardStepClear = hasClearance(smallStepX, 0, smallStepZ)
+                    && hasHeadClearance(smallStepX, 0, smallStepZ);
+            if (!forwardStepClear) {
+                exit = findClearCanopyExit();
+            }
             if (exit.lengthSqr() > 0.001) {
-                leafDirection = exit;
+                leafDirection = exit.normalize();
                 leafClimbStartX = getX();
                 leafClimbStartZ = getZ();
                 leafClimbStartY = getY();
-                // Começa a subir assim que toca a borda, sem avançar um bloco.
                 leafClimbTargetY = getCanopyWallTopY(exit);
-                edgeForwardRemaining = 0.0;
+                edgeForwardRemaining = 0.20;
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
