@@ -1492,13 +1492,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
             }
 
             if (!hasLeafLandingTarget) {
-                // Se ainda não existe um pouso válido atrás, não fica preso
-                // parado na fase 2: volta a subir um pequeno trecho e tenta
-                // encontrar outra posição na parte superior da copa.
-                leafClimbPhase = 1;
-                leafClimbTargetY = getY() + 0.10;
-                setLeafMoving(true);
-                this.setDeltaMovement(Vec3.ZERO);
+                // Não existe caminho nem apoio seguro no topo: abandona a copa
+                // e cai para procurar outra árvore.
+                dropAndRetryTree();
                 return;
             }
 
@@ -1536,17 +1532,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         float yaw = (float)(Math.atan2(-dx, dz) * 180.0 / Math.PI);
                         turnSmoothly(yaw, 8.0F);
                     } else {
-                        // A borda acabou: encerra a transição e devolve a
-                        // gravidade imediatamente, sem dar o passo no vazio.
-                        leafClimbPhase = 0;
-                        hasLeafLandingTarget = false;
-                        leafWallPositionLocked = false;
-                        setClimbingLeafWall(false);
-                        this.setWalkingUnderLeaves(false);
-                        this.setNoGravity(false);
-                        setLeafMoving(false);
-                        leafDirection = Vec3.ZERO;
-                        this.setDeltaMovement(Vec3.ZERO);
+                        // O próximo passo não tem apoio ou está bloqueado:
+                        // cai imediatamente em vez de ficar parado na borda.
+                        dropAndRetryTree();
+                        return;
                     }
                 }
             }
