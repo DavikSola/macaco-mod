@@ -26,6 +26,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.entity.ai.goal.AvoidEntityGoal;
+import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.player.Player;
@@ -43,24 +45,28 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     MacacoEntity.class,
                     EntityDataSerializers.BOOLEAN
             );
+    private static final EntityDataAccessor<Boolean> MOVENDO_NAS_FOLHAS =
+            SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> ESCALANDO_LATERAL =
+            SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.BOOLEAN);
 
     private static final RawAnimation IDLE =
-            RawAnimation.begin().thenLoop("idle");
+            RawAnimation.begin().thenLoop("animation.macaco.idle");
 
     private static final RawAnimation RUN =
-            RawAnimation.begin().thenLoop("run");
+            RawAnimation.begin().thenLoop("animation.macaco.run");
+
+    private static final RawAnimation RUN_PE =
+            RawAnimation.begin().thenLoop("animation.macaco.run_pe");
 
     private static final RawAnimation JUMP =
-            RawAnimation.begin().thenPlay("jump");
+            RawAnimation.begin().thenPlay("animation.macaco.jump");
 
-    private static final RawAnimation SLEEP_START =
-            RawAnimation.begin().thenPlay("sleep_start");
+    private static final RawAnimation SLEEP =
+            RawAnimation.begin().thenLoop("animation.macaco.sleep_hold");
 
-    private static final RawAnimation SLEEP_HOLD =
-            RawAnimation.begin().thenLoop("sleep_hold");
-
-    private static final RawAnimation SLEEP_END =
-            RawAnimation.begin().thenPlay("sleep_end");
+    private static final RawAnimation EATING =
+            RawAnimation.begin().thenPlay("animation.macaco.eating");
 
     private final AnimatableInstanceCache cache =
             GeckoLibUtil.createInstanceCache(this);
@@ -70,7 +76,6 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private int sleepPhase = 0;
     private int sleepAnimationTicks = 0;
     private int soundTimer = 200;
-    private int treeSearchTimer = 0;
     private int leafDirectionTimer = 0;
     private Vec3 leafDirection = Vec3.ZERO;
 
@@ -78,9 +83,44 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // 1 = subindo pela borda das folhas
     // 2 = andando sobre a parte superior
     private int leafClimbPhase = 0;
+    private int leafClimbStuckTicks = 0;
+    private double leafClimbLastX = Double.NaN;
+    private double leafClimbLastY = Double.NaN;
+    private double leafClimbLastZ = Double.NaN;
     private double leafClimbTargetY = 0;
+    // Distância horizontal obrigatória antes de iniciar a subida pela borda.
+    private double edgeForwardRemaining = 0;
     private double leafClimbStartX = 0;
     private double leafClimbStartZ = 0;
+    private double leafClimbStartY = 0;
+    private boolean leavingCanopyEdge = false;
+    private boolean autoClimbingTree = false;
+    private int edgeExitAttempts = 0;
+    // Evita alternar a pose por um único tick quando a detecção da copa falha.
+    private int leafSupportGraceTicks = 0;
+    // Aguarda um pouco quando não encontra rota sob a copa; depois solta e cai.
+    private int leafNoRouteTicks = 0;
+    private static final int LEAF_ROUTE_TIMEOUT_TICKS = 60;
+    // Evita insistir na mesma árvore depois de uma copa sem rota.
+    private int rejectedTreeTicks = 0;
+    private int rejectedTreeX = Integer.MIN_VALUE;
+    private int rejectedTreeZ = Integer.MIN_VALUE;
+    private int activeTreeX = Integer.MIN_VALUE;
+    private int activeTreeZ = Integer.MIN_VALUE;
+    private int activeTreeTopY = Integer.MIN_VALUE;
+    private Vec3 preferredCanopyDirection = Vec3.ZERO;
+    // Ponto seguro encontrado atrás do macaco para pousar sobre a copa.
+    private double leafLandingX = 0;
+    private double leafLandingY = 0;
+    private double leafLandingZ = 0;
+    private boolean hasLeafLandingTarget = false;
+    // Mantém a mesma coluna horizontal durante toda a subida lateral.
+    private boolean leafWallPositionLocked = false;
+    // Quando uma lateral é impossível, volta ao topo e procura outra borda.
+    private boolean searchAlternateCanopyEdge = false;
+    private int leafClimbTopRetries = 0;
+    private double leafWallLockedX = 0;
+    private double leafWallLockedZ = 0;
 
     private static final int SLEEP_ANIMATION_TICKS = 36;
 
@@ -95,15 +135,16 @@ public class MacacoEntity extends Animal implements GeoEntity {
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(ANDANDO_INVERTIDO, false);
+        builder.define(MOVENDO_NAS_FOLHAS, false);
+        builder.define(ESCALANDO_LATERAL, false);
     }
     @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
-
-        this.goalSelector.addGoal(
-                1,
-                new WaterAvoidingRandomStrollGoal(this, 1.4)
-        );
+        this.goalSelector.addGoal(1, new TreeClimbGoal());
+        this.goalSelector.addGoal(2,
+                new AvoidEntityGoal<>(this, Player.class, 8.0F, 1.25, 1.6));
+        this.goalSelector.addGoal(3, new WaterAvoidingRandomStrollGoal(this, 1.4));
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -124,46 +165,41 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return this.level().isDarkOutside();
     }
 
+    private boolean hasSolidSupportBelow() {
+        BlockPos supportPos = BlockPos.containing(getX(), getY() - 0.06, getZ());
+        return !level().getBlockState(supportPos)
+                .getCollisionShape(level(), supportPos).isEmpty();
+    }
+
     private void updateSleep() {
         boolean night = isNightTime();
+        boolean safeToSleep = hasSolidSupportBelow()
+                && !isWalkingUnderLeaves() && leafClimbPhase == 0
+                && !onClimbable();
 
-        if (night) {
-            if (sleepPhase == 0 || sleepPhase == 3) {
-                sleepPhase = 1;
-                sleepAnimationTicks = 0;
-            }
-        } else {
-            if (sleepPhase == 1 || sleepPhase == 2) {
-                sleepPhase = 3;
-                sleepAnimationTicks = 0;
-            }
+        if (sleepPhase == 0 && night && safeToSleep) {
+            sleepPhase = 1;
+            sleepAnimationTicks = 0;
+        } else if ((sleepPhase == 1 || sleepPhase == 2)
+                && (!night || !safeToSleep)) {
+            sleepPhase = 3;
+            sleepAnimationTicks = 0;
         }
 
         if (sleepPhase == 1 || sleepPhase == 3) {
             sleepAnimationTicks++;
-
             if (sleepAnimationTicks >= SLEEP_ANIMATION_TICKS) {
-                if (sleepPhase == 1) {
-                    sleepPhase = 2;
-                } else {
-                    sleepPhase = 0;
-                }
-
+                sleepPhase = sleepPhase == 1 ? 2 : 0;
                 sleepAnimationTicks = 0;
             }
         }
 
         boolean sleepingOrWaking = sleepPhase != 0;
-
-        // MantÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©m a gravidade sempre ativada.
-        this.setNoGravity(false);
-
-        // Desativa a IA durante o sono.
-        this.setNoAi(sleepingOrWaking);
-
+        setNoGravity(false);
+        setNoAi(sleepingOrWaking);
         if (sleepingOrWaking) {
-            // Impede que o macaco caminhe sozinho.
-            this.getNavigation().stop();
+            getNavigation().stop();
+            setLeafMoving(false);
         }
     }
 
@@ -199,6 +235,51 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         soundTimer = 200 + this.random.nextInt(401);
     }
+    // A árvore precisa ter ao menos dois troncos empilhados e uma copa real
+    // acima deles. Folhas isoladas na lateral não qualificam a árvore.
+    private boolean isQualifiedTree(BlockPos log) {
+        if (!level().getBlockState(log).is(BlockTags.LOGS)) return false;
+
+        int baseY = log.getY();
+        int topY = log.getY();
+
+        while (baseY > level().getMinY()
+                && level().getBlockState(new BlockPos(log.getX(), baseY - 1, log.getZ()))
+                        .is(BlockTags.LOGS)) {
+            baseY--;
+        }
+
+        while (topY < level().getMaxY()
+                && level().getBlockState(new BlockPos(log.getX(), topY + 1, log.getZ()))
+                        .is(BlockTags.LOGS)) {
+            topY++;
+        }
+
+        if (topY - baseY + 1 < 2) return false;
+
+        // Busca uma copa maior e mais alta: árvores naturais variam bastante
+        // no formato e nem sempre têm folhas imediatamente junto ao tronco.
+        int canopyLeaves = 0;
+        boolean leavesAboveTrunk = false;
+        for (int y = topY + 1; y <= topY + 7; y++) {
+            for (int dx = -4; dx <= 4; dx++) {
+                for (int dz = -4; dz <= 4; dz++) {
+                    if (Math.abs(dx) + Math.abs(dz) > 6) continue;
+                    if (level().getBlockState(new BlockPos(
+                            log.getX() + dx, y, log.getZ() + dz
+                    )).is(BlockTags.LEAVES)) {
+                        canopyLeaves++;
+                        if (Math.abs(dx) <= 2 && Math.abs(dz) <= 2) {
+                            leavesAboveTrunk = true;
+                        }
+                    }
+                }
+            }
+        }
+        // Duas folhas já podem confirmar uma copa pequena ou irregular.
+        return canopyLeaves >= 2 && leavesAboveTrunk;
+    }
+
     private Vec3 getAdjacentLogDirection() {
         if (sleepPhase != 0) return null;
         double[][] directions = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
@@ -217,181 +298,1028 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return null;
     }
 
+    private Vec3 findAlternateLogDirection(Vec3 blockedDirection) {
+        int[][] directions = {
+            {1, 0}, {-1, 0}, {0, 1}, {0, -1},
+            {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
+        };
+        Vec3 best = Vec3.ZERO;
+        double bestScore = Double.MAX_VALUE;
+        for (int[] d : directions) {
+            Vec3 candidate = new Vec3(d[0], 0, d[1]).normalize();
+            if (blockedDirection != null && candidate.dot(blockedDirection) > 0.8) {
+                continue;
+            }
+            double mx = candidate.x * getMovementStep();
+            double mz = candidate.z * getMovementStep();
+            if (!hasClearance(mx, 0, mz)) continue;
+
+            boolean connectedLog = false;
+            for (int dy = 0; dy <= 2 && !connectedLog; dy++) {
+                BlockPos check = BlockPos.containing(
+                        getX() + candidate.x * 0.70,
+                        getY() + 0.5 + dy * 0.8,
+                        getZ() + candidate.z * 0.70);
+                connectedLog = level().getBlockState(check).is(BlockTags.LOGS);
+            }
+            if (!connectedLog) continue;
+
+            double score = blockedDirection == null
+                    ? 0.0 : candidate.dot(blockedDirection);
+            if (score < bestScore) {
+                bestScore = score;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    private BlockPos findLeafDirectlyAbove(double x, double z) {
+        // A cabeça do macaco fica abaixo da folha. O bloco de folhas costuma
+        // estar no próximo Y inteiro, não no mesmo bloco da cabeça.
+        double headY = getY() + getBbHeight();
+        int firstLeafY = (int)Math.floor(headY);
+        double[][] offsets = {
+            {0, 0},
+            {0.12, 0}, {-0.12, 0},
+            {0, 0.12}, {0, -0.12},
+            {0.10, 0.10}, {0.10, -0.10},
+            {-0.10, 0.10}, {-0.10, -0.10}
+        };
+
+        // Verifica o bloco imediatamente acima e também o nível atual,
+        // tolerando pequenas diferenças de posição da hitbox ao escalar.
+        for (int dy = 0; dy <= 1; dy++) {
+            int leafY = firstLeafY + dy;
+            double gap = leafY - headY;
+            if (gap < -0.08 || gap > 0.55) continue;
+
+            for (double[] offset : offsets) {
+                BlockPos pos = BlockPos.containing(
+                        x + offset[0], leafY, z + offset[1]);
+                var state = level().getBlockState(pos);
+                if (state.is(BlockTags.LEAVES) && isPartOfCanopy(pos)) {
+                    return pos;
+                }
+                // Troncos/madeiras no meio da copa também funcionam como
+                // apoio contínuo. Só aceita madeira realmente cercada por folhas.
+                if (state.is(BlockTags.LOGS) && isWoodConnectedToCanopy(pos)) {
+                    return pos;
+                }
+            }
+        }
+        return null;
+    }
+
+    // Impede que folhas quase no chão sejam tratadas como uma copa escalável.
+    // Troncos e folhas não contam como chão durante esta verificação.
+    private boolean isHighEnoughCanopyLeaf(BlockPos leaf) {
+        for (int dy = 1; dy <= 8; dy++) {
+            BlockPos below = leaf.below(dy);
+            var state = level().getBlockState(below);
+            if (state.is(BlockTags.LEAVES) || state.is(BlockTags.LOGS)) continue;
+            if (state.getCollisionShape(level(), below).isEmpty()) continue;
+
+            // Uma folha com apenas um bloco de espaço até o solo não é escalada.
+            return leaf.getY() - below.getY() > 2;
+        }
+        return true;
+    }
+
     private BlockPos getLeafSupportAbove() {
-        if (sleepPhase != 0) {
+        boolean attachedToTree = isWalkingUnderLeaves()
+                || leafClimbPhase != 0
+                || autoClimbingTree
+                || (this.horizontalCollision && getAdjacentLogDirection() != null);
+        if (sleepPhase != 0 || (this.onGround() && !attachedToTree)) {
             return null;
         }
 
-        double headY = this.getY() + this.getBbHeight() + 0.02;
+        BlockPos support = findLeafDirectlyAbove(getX(), getZ());
+        return support != null && isHighEnoughCanopyLeaf(support) ? support : null;
+    }
 
-        double[][] offsets = {
-            {0, 0},
-            {0.25, 0},
-            {-0.25, 0},
-            {0, 0.25},
-            {0, -0.25}
-        };
-
-        for (double[] offset : offsets) {
-            BlockPos pos = BlockPos.containing(
-                    this.getX() + offset[0],
-                    headY,
-                    this.getZ() + offset[1]
-            );
-
-            if (this.level().getBlockState(pos).is(BlockTags.LEAVES)) {
-                return pos;
+    // Madeira dentro da copa é tratada como parte do caminho, desde que
+    // esteja conectada às folhas ao redor; troncos isolados não viram apoio.
+    private boolean isWoodConnectedToCanopy(BlockPos wood) {
+        if (!level().getBlockState(wood).is(BlockTags.LOGS)) return false;
+        int nearbyLeaves = 0;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (dx == 0 && dy == 0 && dz == 0) continue;
+                    if (level().getBlockState(wood.offset(dx, dy, dz)).is(BlockTags.LEAVES)) {
+                        nearbyLeaves++;
+                    }
+                }
             }
         }
+        return nearbyLeaves >= 2;
+    }
 
-        return null;
+    // Uma folha só conta como copa se houver continuidade ao redor dela.
+    // Isso distingue a parte inferior de uma copa de uma folha solitária.
+    private boolean isPartOfCanopy(BlockPos leaf) {
+        // Não considera copa escalável quando a folha está praticamente no chão.
+        if (!isHighEnoughCanopyLeaf(leaf)) return false;
+
+        int neighboringLeaves = 0;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                boolean found = false;
+                for (int dy = -1; dy <= 1 && !found; dy++) {
+                    if (level().getBlockState(leaf.offset(dx, dy, dz))
+                            .is(BlockTags.LEAVES)) {
+                        found = true;
+                    }
+                }
+                if (found) neighboringLeaves++;
+            }
+        }
+        return neighboringLeaves >= 2;
+    }
+
+    // Passo calculado a partir do atributo de movimento do macaco.
+    // O mesmo valor é usado na copa, no chão e nas aproximações.
+    private double getMovementStep() {
+        return Math.max(0.035, getAttributeValue(Attributes.MOVEMENT_SPEED) * 0.20);
+    }
+
+    // Verifica o corpo inteiro em vários pontos do trajeto, não só no destino.
+    private boolean hasClearance(double dx, double dy, double dz) {
+        return this.level().noCollision(
+                this,
+                this.getBoundingBox().move(dx, dy, dz)
+        );
+    }
+
+    // Verifica também o espaço à frente da cabeça, não apenas os pés/corpo.
+    // O pequeno avanço faz a IA detectar um bloco antes de tentar atravessá-lo.
+    private boolean hasHeadClearance(double dx, double dy, double dz) {
+        double forwardX = dx;
+        double forwardZ = dz;
+        double length = Math.sqrt(forwardX * forwardX + forwardZ * forwardZ);
+        if (length > 0.001) {
+            forwardX = forwardX / length * 0.22;
+            forwardZ = forwardZ / length * 0.22;
+        }
+        net.minecraft.world.phys.AABB moved = getBoundingBox().move(
+                dx + forwardX, dy, dz + forwardZ);
+        net.minecraft.world.phys.AABB headArea = new net.minecraft.world.phys.AABB(
+                moved.minX + 0.015,
+                moved.minY + getBbHeight() * 0.58,
+                moved.minZ + 0.015,
+                moved.maxX - 0.015,
+                moved.maxY + 0.04,
+                moved.maxZ - 0.015
+        );
+        // Folhas são permitidas na área da cabeça: elas formam o teto da copa.
+        // Qualquer outro bloco com colisão nessa área bloqueia a passagem.
+        int minX = (int)Math.floor(headArea.minX);
+        int minY = (int)Math.floor(headArea.minY);
+        int minZ = (int)Math.floor(headArea.minZ);
+        int maxX = (int)Math.floor(headArea.maxX);
+        int maxY = (int)Math.floor(headArea.maxY);
+        int maxZ = (int)Math.floor(headArea.maxZ);
+
+        for (BlockPos pos : BlockPos.betweenClosed(minX, minY, minZ, maxX, maxY, maxZ)) {
+            var state = level().getBlockState(pos);
+            if (state.is(BlockTags.LEAVES)) continue;
+
+            var shape = state.getCollisionShape(level(), pos);
+            if (shape.isEmpty()) continue;
+
+            if (shape.bounds().move(pos.getX(), pos.getY(), pos.getZ())
+                    .intersects(headArea)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean hasClearHorizontalRoute(Vec3 direction, double distance) {
+        if (direction.lengthSqr() < 0.001) return false;
+        Vec3 dir = direction.normalize();
+        int steps = Math.max(1, (int)Math.ceil(distance / 0.12));
+        for (int i = 1; i <= steps; i++) {
+            double progress = distance * i / steps;
+            if (!hasClearance(dir.x * progress, 0, dir.z * progress)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private int countNearbyLeafSupports(BlockPos center) {
+        int count = 0;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                boolean nearby = false;
+                for (int dy = -1; dy <= 1 && !nearby; dy++) {
+                    if (level().getBlockState(center.offset(dx, dy, dz))
+                            .is(BlockTags.LEAVES)) {
+                        nearby = true;
+                    }
+                }
+                if (nearby) count++;
+            }
+        }
+        return count;
     }
 
     private Vec3 findAdjacentLeafDirection(BlockPos support) {
         int[][] directions = {
-            {1, 0},
-            {-1, 0},
-            {0, 1},
-            {0, -1}
+            {1, 0}, {-1, 0}, {0, 1}, {0, -1},
+            {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
         };
 
-        // Primeiro tenta continuar na direção atual.
-        if (leafDirection.lengthSqr() > 0.001) {
-            int oldX = (int) Math.round(leafDirection.x);
-            int oldZ = (int) Math.round(leafDirection.z);
+        Vec3 current = leafDirection.lengthSqr() > 0.001
+                ? leafDirection.normalize() : new Vec3(0, 0, 1);
+        Vec3 bestDirection = Vec3.ZERO;
+        double bestScore = Double.MAX_VALUE;
 
-            BlockPos next = support.offset(oldX, 0, oldZ);
+        // Examina todas as oito direções, inclusive diagonais, para encontrar
+        // uma passagem contínua por baixo da copa e conduzir o macaco à borda.
+        for (int[] d : directions) {
+            Vec3 candidate = new Vec3(d[0], 0, d[1]).normalize();
+            BlockPos neighbor = null;
+            for (int dy = -1; dy <= 1; dy++) {
+                BlockPos probe = support.offset(d[0], dy, d[1]);
+                var neighborState = level().getBlockState(probe);
+                if ((neighborState.is(BlockTags.LEAVES) && isPartOfCanopy(probe))
+                        || (neighborState.is(BlockTags.LOGS)
+                                && isWoodConnectedToCanopy(probe))) {
+                    neighbor = probe;
+                    break;
+                }
+            }
+            if (neighbor == null) continue;
 
-            if (this.level().getBlockState(next).is(BlockTags.LEAVES)) {
-                return new Vec3(oldX, 0, oldZ);
+            // Verifica o corpo inteiro em vários pontos antes de escolher
+            // o caminho. Madeira ou qualquer bloco sólido bloqueando a rota
+            // faz a IA descartar essa direção antes de avançar.
+            if (!hasClearHorizontalRoute(candidate, 0.45)) continue;
+
+            double step = getMovementStep();
+            boolean secondLeaf = hasCanopySupportAt(
+                    getX() + candidate.x * step * 2.0,
+                    getZ() + candidate.z * step * 2.0);
+            boolean thirdLeaf = hasCanopySupportAt(
+                    getX() + candidate.x * step * 4.0,
+                    getZ() + candidate.z * step * 4.0);
+
+            int surroundingLeaves = countNearbyLeafSupports(neighbor);
+            double forwardAlignment = current.dot(candidate);
+            double turnPenalty = 1.0 - forwardAlignment;
+
+            // Prioriza rotas que continuam apoiadas, mas também favorece
+            // corredores que se aproximam de uma borda real da copa.
+            double continuityPenalty = secondLeaf ? 0.0 : 1.2;
+            double edgePreference = 8 - surroundingLeaves;
+            double edgeBonus = (!thirdLeaf && secondLeaf) ? 0.9 : 0.0;
+            double score = turnPenalty * 1.8
+                    - forwardAlignment * 1.4
+                    - edgePreference * 0.22
+                    + continuityPenalty
+                    - edgeBonus;
+
+            if (score < bestScore) {
+                bestScore = score;
+                bestDirection = candidate;
             }
         }
 
-        // Depois procura uma direção disponível, sem sorteio.
-        for (int[] direction : directions) {
-            BlockPos neighbor = support.offset(
-                    direction[0], 0, direction[1]
+        if (bestDirection.lengthSqr() < 0.001) return Vec3.ZERO;
+
+        // Curvas suaves evitam mudanças bruscas e mantêm o macaco grudado
+        // nas folhas enquanto procura uma saída ao redor da copa.
+        Vec3 smoothed = current.scale(0.62).add(bestDirection.scale(0.38));
+        return smoothed.lengthSqr() < 0.001
+                ? bestDirection : smoothed.normalize();
+    }
+
+    // Escolhe conscientemente a saída pela frente ou por trás.
+    // Só usa diagonais/laterais se os dois caminhos principais estiverem bloqueados.
+    private Vec3 findClearCanopyExit() {
+        Vec3 forward = leafDirection.lengthSqr() > 0.001
+                ? leafDirection.normalize()
+                : new Vec3(-Math.sin(getYRot() * Math.PI / 180.0), 0,
+                           Math.cos(getYRot() * Math.PI / 180.0));
+        Vec3 backward = forward.scale(-1.0);
+        Vec3[] candidates = {
+            forward, backward,
+            new Vec3(-forward.z, 0, forward.x).normalize(),
+            new Vec3(forward.z, 0, -forward.x).normalize(),
+            forward.add(new Vec3(-forward.z, 0, forward.x)).normalize(),
+            forward.add(new Vec3(forward.z, 0, -forward.x)).normalize(),
+            backward.add(new Vec3(-forward.z, 0, forward.x)).normalize(),
+            backward.add(new Vec3(forward.z, 0, -forward.x)).normalize()
+        };
+
+        Vec3 best = Vec3.ZERO;
+        double bestScore = Double.MAX_VALUE;
+
+        for (int i = 0; i < candidates.length; i++) {
+            Vec3 dir = candidates[i];
+            boolean clearRoute = true;
+
+            // Testa o corpo em vários pontos do deslocamento até sair da copa.
+            for (double distance : new double[]{0.25, 0.50, 0.75, 1.0}) {
+                double dx = dir.x * distance;
+                double dz = dir.z * distance;
+                if (!hasClearance(dx, 0, dz)) {
+                    clearRoute = false;
+                    break;
+                }
+            }
+            if (!clearRoute) continue;
+
+            // A saída precisa estar fora das folhas e ter espaço para subir.
+            BlockPos exitHead = BlockPos.containing(
+                    getX() + dir.x * 0.95,
+                    getY() + getBbHeight() + 0.01,
+                    getZ() + dir.z * 0.95
             );
+            if (level().getBlockState(exitHead).is(BlockTags.LEAVES)) continue;
 
-            if (this.level().getBlockState(neighbor).is(BlockTags.LEAVES)) {
-                return new Vec3(direction[0], 0, direction[1]);
+            boolean verticalSpace = true;
+            for (double height : new double[]{0.20, 0.45, 0.70, 1.0, 1.30, 1.60}) {
+                if (!hasClearance(dir.x * 0.95, height, dir.z * 0.95)) {
+                    verticalSpace = false;
+                    break;
+                }
+            }
+            if (!verticalSpace) continue;
+
+            // Frente ganha preferência; trás é escolhida quando oferece saída melhor.
+            double score = 1.0 - forward.dot(dir);
+            score += countNearbyLeafSupports(exitHead) * 0.08;
+            if (i >= 2) score += 0.35; // laterais são último recurso
+
+            if (score < bestScore) {
+                bestScore = score;
+                best = dir;
             }
         }
 
-        return Vec3.ZERO;
+        return best;
+    }
+
+    // Procura uma folha da copa alcançável e calcula a posição EXATA
+    // embaixo dela. A busca inclui folhas à frente/lado do tronco, não só
+    // folhas diretamente sobre a cabeça do macaco.
+    private BlockPos findCanopyEntrySupport() {
+        if (activeTreeX == Integer.MIN_VALUE || activeTreeTopY == Integer.MIN_VALUE) {
+            return null;
+        }
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
+        // Só procura a copa da árvore cujo tronco foi alcançado; a busca
+        // começa acima do último bloco de madeira, nunca em folhas de outra árvore.
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                for (int dy = 1; dy <= 7; dy++) {
+                    BlockPos leaf = new BlockPos(activeTreeX + dx, activeTreeTopY + dy,
+                            activeTreeZ + dz);
+                    if (!level().getBlockState(leaf).is(BlockTags.LEAVES)
+                            || !isPartOfCanopy(leaf)) continue;
+
+                    double targetX = leaf.getX() + 0.5;
+                    double targetY = leaf.getY() - getBbHeight() - 0.01;
+                    double targetZ = leaf.getZ() + 0.5;
+                    double mx = targetX - getX();
+                    double my = targetY - getY();
+                    double mz = targetZ - getZ();
+                    if (Math.abs(mx) > 1.25 || Math.abs(mz) > 1.25
+                            || Math.abs(my) > 1.60
+                            || !hasClearance(mx, my, mz)) continue;
+
+                    double score = mx * mx + mz * mz + my * my * 0.7;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = leaf;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    // Aproxima-se da folha em passos pequenos; nunca teleporta para a copa.
+    // Retorna true somente quando já está encostado no ponto de entrada.
+    private boolean alignUnderCanopy(BlockPos support) {
+        double targetX = support.getX() + 0.5;
+        double targetY = support.getY() - getBbHeight() - 0.01;
+        double targetZ = support.getZ() + 0.5;
+        double dx = targetX - getX();
+        double dy = targetY - getY();
+        double dz = targetZ - getZ();
+        double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+        if (distance <= 0.12) {
+            setDeltaMovement(Vec3.ZERO);
+            return true;
+        }
+        if (Math.abs(dx) > 1.25 || Math.abs(dy) > 1.60
+                || Math.abs(dz) > 1.25) {
+            return false;
+        }
+
+        double step = Math.min(getMovementStep(), distance);
+        double mx = dx / distance * step;
+        double my = dy / distance * step;
+        double mz = dz / distance * step;
+        if (!hasClearance(mx, my, mz)) return false;
+
+        setPos(getX() + mx, getY() + my, getZ() + mz);
+        setDeltaMovement(Vec3.ZERO);
+        return false;
+    }
+
+    // Abandona uma borda sem saída. A gravidade leva o macaco para baixo;
+    // depois a IA pode procurar outra árvore ou outro lado da mesma copa.
+    private void dropAndRetryTree() {
+        leafClimbPhase = 0;
+        leafClimbStuckTicks = 0;
+        leafClimbLastX = Double.NaN;
+        leafClimbLastY = Double.NaN;
+        leafClimbLastZ = Double.NaN;
+        edgeForwardRemaining = 0;
+        hasLeafLandingTarget = false;
+        autoClimbingTree = false;
+            setClimbingLeafWall(false);
+        leavingCanopyEdge = false;
+        setWalkingUnderLeaves(false);
+        setClimbingLeafWall(false);
+        setLeafMoving(false);
+        leafDirection = Vec3.ZERO;
+        leafDirectionTimer = 0;
+        if (activeTreeX != Integer.MIN_VALUE) {
+            rejectedTreeX = activeTreeX;
+            rejectedTreeZ = activeTreeZ;
+            rejectedTreeTicks = 600; // 30 segundos para escolher outra árvore.
+        }
+        activeTreeX = Integer.MIN_VALUE;
+        activeTreeZ = Integer.MIN_VALUE;
+        activeTreeTopY = Integer.MIN_VALUE;
+        preferredCanopyDirection = Vec3.ZERO;
+        setNoGravity(false);
+        setDeltaMovement(0.0, -0.12, 0.0);
+    }
+
+    private void turnSmoothly(float targetYaw, float maxStep) {
+        float difference = (targetYaw - getYRot()) % 360.0F;
+        if (difference >= 180.0F) difference -= 360.0F;
+        if (difference < -180.0F) difference += 360.0F;
+        float step = Math.max(-maxStep, Math.min(maxStep, difference));
+        setYRot(getYRot() + step);
+    }
+
+    private boolean hasCanopySupportAt(double x, double z) {
+        // Usa exatamente a mesma detecção da folha acima da cabeça,
+        // inclusive o bloco imediatamente acima do nível da entidade.
+        return findLeafDirectlyAbove(x, z) != null;
+    }
+
+    private boolean hasLeafAtNearbyHeight(BlockPos pos) {
+        for (int dy = -1; dy <= 1; dy++) {
+            if (level().getBlockState(pos.offset(0, dy, 0)).is(BlockTags.LEAVES)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Conta ate duas folhas empilhadas na borda superior da copa.
+    private int countVerticalCanopyLeaves(BlockPos support) {
+        int count = 0;
+        for (int dy = 0; dy < 2; dy++) {
+            if (level().getBlockState(support.offset(0, dy, 0)).is(BlockTags.LEAVES)) {
+                count++;
+            } else {
+                break;
+            }
+        }
+        return count;
+    }
+
+    private double getCanopyExitHeight(BlockPos support, Vec3 outward) {
+        // Mede a coluna do bloco que está à frente da borda. O macaco precisa
+        // alcançar o topo real dessa coluna, não subir uma altura fixa.
+        Vec3 direction = outward.lengthSqr() > 0.001
+                ? outward.normalize() : new Vec3(0, 0, 1);
+        BlockPos front = BlockPos.containing(
+                getX() + direction.x * 0.72,
+                getY(),
+                getZ() + direction.z * 0.72
+        );
+        int baseY = Math.min(support.getY(), front.getY());
+        int highestSolidY = baseY - 1;
+
+        // Conta somente blocos empilhados continuamente a partir da borda.
+        // Antes, a busca ignorava espaços vazios e encontrava folhas no teto
+        // da copa, fazendo o macaco tentar subir enquanto ainda estava por baixo.
+        // Ao encontrar o primeiro espaço vazio, encerra a medição da parede.
+        for (int dy = 0; dy <= 6; dy++) {
+            BlockPos check = new BlockPos(front.getX(), baseY + dy, front.getZ());
+            if (level().getBlockState(check)
+                    .getCollisionShape(level(), check).isEmpty()) {
+                break;
+            }
+            highestSolidY = Math.max(highestSolidY, check.getY());
+        }
+
+        return Math.max(getY() + 1.0, highestSolidY + 1.04);
+    }
+
+    // Procura a parede numa área maior ao redor do macaco.
+    // A busca em profundidade, lateral e altura evita perder a borda em copas irregulares.
+    // Encontra o topo real da parede de folhas na borda. A escalada
+    // continua até ultrapassar a última folha, em vez de parar após um bloco.
+    private double getCanopyWallTopY(Vec3 outward) {
+        if (outward.lengthSqr() < 0.001) return getY() + 0.10;
+        Vec3 dir = outward.normalize();
+        Vec3 side = new Vec3(-dir.z, 0, dir.x);
+        int highestWallY = Integer.MIN_VALUE;
+
+        // Mede toda a faixa da parede, não apenas a primeira folha encontrada
+        // na altura atual. Assim uma folha isolada na parte baixa não encerra
+        // a escalada antes de o macaco alcançar o topo real da copa.
+        for (double depth : new double[]{0.40, 0.60, 0.80}) {
+            for (double lateral : new double[]{-0.40, 0.0, 0.40}) {
+                for (int dy = -2; dy <= 20; dy++) {
+                    BlockPos candidate = BlockPos.containing(
+                            getX() - dir.x * depth + side.x * lateral,
+                            getY() + dy,
+                            getZ() - dir.z * depth + side.z * lateral);
+                    var state = level().getBlockState(candidate);
+                    if ((state.is(BlockTags.LEAVES) || state.is(BlockTags.LOGS))
+                            && isHighEnoughCanopyLeaf(candidate)) {
+                        highestWallY = Math.max(highestWallY, candidate.getY());
+                    }
+                }
+            }
+        }
+
+        if (highestWallY == Integer.MIN_VALUE) return getY() + 0.10;
+        return Math.max(getY() + 0.10, highestWallY + 1.02);
+    }
+
+    // A subida pela lateral da copa só começa quando há pelo menos
+    // dois blocos de folhas empilhados. Uma folha isolada não é uma parede.
+    private boolean hasTwoVerticalLeafBlocks(BlockPos candidate) {
+        for (int baseOffset = -1; baseOffset <= 1; baseOffset++) {
+            BlockPos base = candidate.offset(0, baseOffset, 0);
+            if (level().getBlockState(base).is(BlockTags.LEAVES)
+                    && level().getBlockState(base.above()).is(BlockTags.LEAVES)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private BlockPos findLeafWallAnchor(Vec3 outward) {
+        if (outward.lengthSqr() < 0.001) return null;
+        Vec3 dir = outward.normalize();
+        Vec3 side = new Vec3(-dir.z, 0, dir.x);
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
+
+        for (double depth : new double[]{0.40, 0.60, 0.80}) {
+            for (double lateral : new double[]{-0.40, 0.0, 0.40}) {
+                // A busca acompanha toda a altura da parede; antes ela parava
+                // em +3 blocos e perdia a parede quando o macaco subia.
+                for (int dy = -2; dy <= 12; dy++) {
+                    BlockPos candidate = BlockPos.containing(
+                            getX() - dir.x * depth + side.x * lateral,
+                            getY() + dy,
+                            getZ() - dir.z * depth + side.z * lateral
+                    );
+                    var state = level().getBlockState(candidate);
+                    boolean leafWall = state.is(BlockTags.LEAVES);
+                    boolean logWall = state.is(BlockTags.LOGS);
+                    if ((!leafWall && !logWall)
+                            || !isHighEnoughCanopyLeaf(candidate)
+                            || (leafWall && !hasTwoVerticalLeafBlocks(candidate))) {
+                        continue;
+                    }
+                    // Na borda, até uma única folha pode iniciar a subida.
+                    // A continuidade é validada bloco a bloco durante a escalada;
+                    // não é necessário que esse primeiro bloco tenha vizinhos.
+
+                    double score = Math.abs(depth - 0.60)
+                            + Math.abs(lateral) * 1.2 + Math.abs(dy) * 0.18;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = candidate;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    // Verifica a subida em vários pontos, não apenas no próximo movimento.
+    // A checagem é refeita a cada tick, então mudanças de blocos são percebidas imediatamente.
+    private boolean hasClearClimbPath(double correctionX, double correctionZ, double stepY) {
+        double checkHeight = Math.max(0.08, stepY) + 0.16;
+        for (int i = 1; i <= 5; i++) {
+            double fraction = (double) i / 5.0;
+            if (!hasClearance(correctionX * fraction,
+                    checkHeight * fraction, correctionZ * fraction)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Reavalia as oito direções ao redor do macaco durante a subida.
+    // Só escolhe uma parede se houver folha de apoio e espaço para o próximo passo.
+    private Vec3 findDynamicLeafWallDirection() {
+        Vec3 current = leafDirection.lengthSqr() > 0.001
+                ? leafDirection.normalize() : new Vec3(0, 0, 1);
+        Vec3 best = Vec3.ZERO;
+        double bestScore = Double.MAX_VALUE;
+        int[][] directions = {
+            {1, 0}, {-1, 0}, {0, 1}, {0, -1},
+            {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
+        };
+
+        for (int[] d : directions) {
+            Vec3 candidate = new Vec3(d[0], 0, d[1]).normalize();
+            BlockPos wall = findLeafWallAnchor(candidate);
+            if (wall == null) continue;
+
+            double sideOffset = 0.5 + getBbWidth() * 0.5 + 0.18;
+            double targetX = wall.getX() + 0.5 + candidate.x * sideOffset;
+            double targetZ = wall.getZ() + 0.5 + candidate.z * sideOffset;
+            double correctionX = targetX - getX();
+            double correctionZ = targetZ - getZ();
+            double length = Math.sqrt(correctionX * correctionX + correctionZ * correctionZ);
+            if (length > 0.035) {
+                correctionX = correctionX / length * 0.035;
+                correctionZ = correctionZ / length * 0.035;
+            }
+
+            if (!hasClearClimbPath(correctionX, correctionZ, 0.08)) continue;
+
+            double score = (1.0 - current.dot(candidate)) * 2.0
+                    + Math.sqrt((targetX - getX()) * (targetX - getX())
+                    + (targetZ - getZ()) * (targetZ - getZ()));
+            if (score < bestScore) {
+                bestScore = score;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    // Confere o apoio sob os pés durante a entrada no topo.
+    // A amostragem lateral evita que a transição pare por pequenas diferenças
+    // entre o centro da entidade e o centro do bloco de folhas.
+    private boolean hasLandingSupportAt(double x, double z, double landingY) {
+        int supportY = BlockPos.containing(x, landingY - 0.06, z).getY();
+        for (double ox : new double[]{0.0, -0.22, 0.22}) {
+            for (double oz : new double[]{0.0, -0.22, 0.22}) {
+                BlockPos support = new BlockPos(
+                        BlockPos.containing(x + ox, landingY - 0.06, z + oz).getX(),
+                        supportY,
+                        BlockPos.containing(x + ox, landingY - 0.06, z + oz).getZ());
+                var state = level().getBlockState(support);
+                if (state.is(BlockTags.LEAVES) && isPartOfCanopy(support)) return true;
+                if (state.is(BlockTags.LOGS)
+                        && !state.getCollisionShape(level(), support).isEmpty()) return true;
+            }
+        }
+        return false;
+    }
+
+    // Procura um bloco de folhas firme atrás da direção de subida.
+    // Só aceita posições com espaço livre para o corpo inteiro.
+    private boolean findTopLandingBehind() {
+        // leafDirection aponta para fora da parede. O avanço pedido é reto
+        // para a FRENTE, para dentro da copa (direção oposta à parede).
+        Vec3 outward = leafDirection.lengthSqr() > 0.001
+                ? leafDirection.normalize()
+                : new Vec3(-Math.sin(getYRot() * Math.PI / 180.0), 0,
+                           Math.cos(getYRot() * Math.PI / 180.0));
+        Vec3 forward = outward.scale(-1.0);
+        int feetY = BlockPos.containing(getX(), getY(), getZ()).getY();
+
+        double bestScore = Double.MAX_VALUE;
+        boolean found = false;
+        double bestX = 0, bestY = 0, bestZ = 0;
+
+        // Busca somente na linha da frente. Não escolhe um alvo lateral:
+        // o deslocamento da transição deve ser para dentro da copa.
+        for (double distance : new double[]{0.35, 0.55, 0.75, 0.95, 1.15, 1.35, 1.60, 1.85, 2.10}) {
+            double x = getX() + forward.x * distance;
+            double z = getZ() + forward.z * distance;
+            int blockX = BlockPos.containing(x, getY(), z).getX();
+            int blockZ = BlockPos.containing(x, getY(), z).getZ();
+
+            for (int dy = -1; dy <= 3; dy++) {
+                BlockPos support = new BlockPos(blockX, feetY + dy - 1, blockZ);
+                var state = level().getBlockState(support);
+                boolean leafSupport = state.is(BlockTags.LEAVES)
+                        && isPartOfCanopy(support);
+                boolean woodSupport = state.is(BlockTags.LOGS)
+                        && !state.getCollisionShape(level(), support).isEmpty();
+                if (!leafSupport && !woodSupport) continue;
+
+                double targetY = support.getY() + 1.0;
+                double moveY = targetY - getY();
+                if (moveY < -0.05 || moveY > 2.2) continue;
+                if (!hasClearance(0, Math.max(0, moveY), 0)
+                        || !hasHeadClearance(0, Math.max(0, moveY), 0)) continue;
+
+                double targetX = blockX + 0.5;
+                double targetZ = blockZ + 0.5;
+                double horizontal = Math.sqrt(
+                        Math.pow(targetX - getX(), 2) + Math.pow(targetZ - getZ(), 2));
+                double score = horizontal + Math.abs(moveY) * 0.7;
+                if (score < bestScore) {
+                    bestScore = score;
+                    bestX = targetX;
+                    bestY = targetY;
+                    bestZ = targetZ;
+                    found = true;
+                }
+            }
+        }
+
+        hasLeafLandingTarget = found;
+        if (found) {
+            leafLandingX = bestX;
+            leafLandingY = bestY;
+            leafLandingZ = bestZ;
+        }
+        return found;
+    }
+
+    // Ao chegar ao topo, o macaco está olhando para o tronco.
+    // O primeiro deslocamento deve ser para trás, afastando-se dele,
+    // antes de recalcular rotas para procurar a borda da copa.
+    private Vec3 getBackwardFromFacing() {
+        double yaw = getYRot() * Math.PI / 180.0;
+        return new Vec3(Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
     }
 
     private void updateLeafCrawling() {
         BlockPos support = getLeafSupportAbove();
 
-        // Subida vertical iniciada na ultima folha.
+        // A altura é ajustada somente ao entrar na copa. Durante a caminhada,
+        // manter o Y fixo evita tremores quando a copa tem folhas em níveis diferentes.
+
+        // À noite, sair da parte inferior da copa é prioridade para alcançar um local de descanso.
+        if (isNightTime() && leafClimbPhase == 0 && support != null) {
+            Vec3 exit = findClearCanopyExit();
+            if (exit.lengthSqr() > 0.001) {
+                leafDirection = exit;
+                leafClimbStartX = getX();
+                leafClimbStartZ = getZ();
+                leafClimbStartY = getY();
+                // Começa a subir assim que toca a borda, sem avançar um bloco.
+                leafClimbTargetY = getCanopyWallTopY(exit);
+                edgeForwardRemaining = 0.0;
+                leavingCanopyEdge = true;
+                edgeExitAttempts = 0;
+                leafClimbPhase = 1;
+                leafClimbTopRetries = 0;
+                leafWallPositionLocked = false;
+                setWalkingUnderLeaves(true);
+                setNoGravity(true);
+                setLeafMoving(true);
+                return;
+            }
+        }
+
+        // Primeiro contorna a borda da copa; depois sobe fora das folhas.
         if (leafClimbPhase == 1) {
+            setLeafMoving(true);
+            // Inicia a subida ainda com uma folha da copa por perto,
+            // mas deixa o macaco ereto antes de avançar pela lateral.
+            setWalkingUnderLeaves(false);
+            leavingCanopyEdge = false;
             if (this.getY() >= leafClimbTargetY - 0.03) {
-                leafClimbPhase = 2;
-                this.setWalkingUnderLeaves(false);
+                // Antes de finalizar a subida, procura folhas e espaço livre
+                // PARA TRÁS do macaco. Sem um pouso válido, sobe mais um pouco
+                // e repete a verificação em vez de parar na borda.
+                if (findTopLandingBehind()) {
+                    leafClimbPhase = 2;
+                    leafClimbTopRetries = 0;
+                    leavingCanopyEdge = false;
+                    setClimbingLeafWall(false);
+                    this.setWalkingUnderLeaves(false);
+                    this.setNoGravity(true);
+                    setLeafMoving(true);
+                    leafDirectionTimer = 0;
+                } else {
+                    // A parede terminou, mas não há folha de apoio à frente
+                    // para concluir a subida. Não sobe no vazio nem fica suspenso.
+                    dropAndRetryTree();
+                    return;
+                }
             }
             return;
         }
 
-        // Caminha sobre a parte superior na mesma direcao.
+        // A fase 2 é concluída em travel(), que conduz o macaco
+        // até o ponto de pouso seguro encontrado atrás dele.
         if (leafClimbPhase == 2) {
-            double dx = this.getX() - leafClimbStartX;
-            double dz = this.getZ() - leafClimbStartZ;
-            double distance = Math.sqrt(dx * dx + dz * dz);
+            setLeafMoving(true);
+            return;
+        }
 
-            if (distance >= 0.8) {
-                leafClimbPhase = 0;
-                leafDirectionTimer = 0;
-                this.setWalkingUnderLeaves(false);
-                this.setNoGravity(false);
+        if (support == null) {
+            // Sem folha ou madeira válida diretamente acima, não pode continuar
+            // andando nem permanecer suspenso. Solta a copa imediatamente:
+            // dropAndRetryTree desativa noGravity e aplica velocidade para baixo.
+            dropAndRetryTree();
+            return;
+        }
+        // Recalcula o rumo periodicamente para explorar a copa e procurar suas bordas.
+        if (leafDirectionTimer > 0) leafDirectionTimer--;
+        if (leafDirection.lengthSqr() < 0.001 || leafDirectionTimer <= 0) {
+            Vec3 nextDirection = findAdjacentLeafDirection(support);
+
+            if (nextDirection.lengthSqr() > 0.001) {
+                leafDirection = nextDirection;
+                leafNoRouteTicks = 0;
+            }
+            // Mantém o rumo por tempo suficiente para atravessar a copa,
+            // em vez de recalcular a direção e balançar de um lado para o outro.
+            leafDirectionTimer = 18;
+        }
+
+        if (leafDirection.lengthSqr() < 0.001) {
+            // Nenhuma folha vizinha com espaço livre: aguarda sem animar.
+            setLeafMoving(false);
+            leafNoRouteTicks++;
+            if (leafNoRouteTicks >= LEAF_ROUTE_TIMEOUT_TICKS) {
+                dropAndRetryTree();
             }
             return;
         }
 
-        if (support == null) return;
+        // Detecta a borda pelo contato da frente da caixa de colisão
+        // com a última folha. O centro ainda precisa estar apoiado na copa;
+        // assim o macaco só inicia a subida quando chega fisicamente à borda.
+        Vec3 forward = leafDirection.normalize();
+        // Testa além da frente do corpo para reconhecer a última folha
+        // antes de perder o apoio, sem exigir que o macaco avance no vazio.
+        double frontOffset = Math.max(0.55, getBbWidth() * 0.5 + 0.10);
+        boolean supportAtCenter = hasCanopySupportAt(getX(), getZ());
+        boolean supportAtFront = hasCanopySupportAt(
+                getX() + forward.x * frontOffset,
+                getZ() + forward.z * frontOffset
+        );
+        boolean reachedEdge = supportAtCenter && !supportAtFront;
 
-        // Escolhe a direcao uma unica vez.
-        // Nao procura outra direcao quando chega ao fim das folhas.
-        if (leafDirection.lengthSqr() < 0.001) {
-            double yaw = Math.toRadians(this.getYRot());
-            int dx = (int) Math.round(-Math.sin(yaw));
-            int dz = (int) Math.round(Math.cos(yaw));
-
-            if (dx == 0 && dz == 0) {
-                dz = 1;
+        if (reachedEdge) {
+            Vec3 exit = findClearCanopyExit();
+            if (exit.lengthSqr() > 0.001) {
+                leafDirection = exit;
+                leafClimbStartX = getX();
+                leafClimbStartZ = getZ();
+                leafClimbStartY = getY();
+                // Começa a subir assim que toca a borda, sem avançar um bloco.
+                leafClimbTargetY = getCanopyWallTopY(exit);
+                edgeForwardRemaining = 0.0;
+                leavingCanopyEdge = true;
+                edgeExitAttempts = 0;
+                leafClimbPhase = 1;
+                leafWallPositionLocked = false;
+                setWalkingUnderLeaves(true);
+                setNoGravity(true);
+                setLeafMoving(true);
+                return;
             }
-
-            leafDirection = new Vec3(dx, 0, dz);
-        }
-
-        int dx = (int) Math.round(leafDirection.x);
-        int dz = (int) Math.round(leafDirection.z);
-
-        BlockPos ahead = support.offset(dx, 0, dz);
-
-        if (!this.level().getBlockState(ahead).is(BlockTags.LEAVES)) {
-            // A ultima folha inicia a subida.
-            // Nao precisa existir madeira na borda.
-            leafClimbStartX = this.getX();
-            leafClimbStartZ = this.getZ();
-
-            leafClimbTargetY = support.getY() + 1.0;
-            leafClimbPhase = 1;
-
-            this.setWalkingUnderLeaves(true);
-            this.setNoGravity(true);
+            // Chegou fisicamente à borda, mas não existe uma subida segura
+            // pela frente nem outra saída livre. Abandona esta árvore agora.
+            dropAndRetryTree();
             return;
         }
 
         float yaw = (float) (
-                Math.atan2(-leafDirection.x, leafDirection.z)
-                * 180.0 / Math.PI
+                Math.atan2(-leafDirection.x, leafDirection.z) * 180.0 / Math.PI
         );
-
-        this.setYRot(yaw);
+        turnSmoothly(yaw, 8.0F);
+        setLeafMoving(true);
     }
 
-    private void seekNearbyTree() {
-        if (!this.onGround() || this.getNavigation().isInProgress()) {
-            return;
+    private class TreeClimbGoal extends Goal {
+        private BlockPos targetLog;
+        private double targetX, targetZ;
+        private int cooldown;
+
+        TreeClimbGoal() {
+            setFlags(java.util.EnumSet.of(Goal.Flag.MOVE));
         }
 
-        BlockPos origin = this.blockPosition();
-        BlockPos bestLog = null;
-        double bestDistance = Double.MAX_VALUE;
-
-        for (BlockPos pos : BlockPos.betweenClosed(
-                origin.offset(-8, -2, -8),
-                origin.offset(8, 5, 8))) {
-
-            if (!this.level().getBlockState(pos).is(BlockTags.LOGS)) {
-                continue;
+        @Override
+        public boolean canUse() {
+            if (cooldown > 0) { cooldown--; return false; }
+            if (level().isClientSide() || sleepPhase != 0
+                    || isWalkingUnderLeaves() || leafClimbPhase != 0) return false;
+            BlockPos origin = blockPosition();
+            BlockPos best = null;
+            double bestDistance = 576.0;
+            // Amplia a procura para árvores próximas, inclusive copas altas.
+            for (BlockPos pos : BlockPos.betweenClosed(
+                    origin.offset(-16, -4, -16), origin.offset(16, 24, 16))) {
+                if (!level().getBlockState(pos).is(BlockTags.LOGS)
+                        || !isQualifiedTree(pos)) continue;
+                // Após falhar numa copa estreita, procura outra árvore em vez
+                // de voltar imediatamente ao mesmo tronco.
+                if (rejectedTreeX != Integer.MIN_VALUE
+                        && Math.abs(pos.getX() - rejectedTreeX) <= 4
+                        && Math.abs(pos.getZ() - rejectedTreeZ) <= 4) continue;
+                double distance = distanceToSqr(pos.getX()+0.5, pos.getY()+0.5, pos.getZ()+0.5);
+                if (distance > 0.50 && distance < bestDistance) {
+                    bestDistance = distance;
+                    best = pos.immutable();
+                }
             }
+            if (best == null) { cooldown = 12 + random.nextInt(14); return false; }
+            targetLog = best;
+            double dx = getX() - (best.getX()+0.5);
+            double dz = getZ() - (best.getZ()+0.5);
+            if (Math.abs(dx) >= Math.abs(dz)) {
+                targetX = best.getX()+0.5+(dx >= 0 ? 1.15 : -1.15);
+                targetZ = best.getZ()+0.5;
+            } else {
+                targetX = best.getX()+0.5;
+                targetZ = best.getZ()+0.5+(dz >= 0 ? 1.15 : -1.15);
+            }
+            return true;
+        }
 
-            double distance = this.distanceToSqr(
-                    pos.getX() + 0.5,
-                    pos.getY() + 0.5,
-                    pos.getZ() + 0.5
-            );
+        @Override
+        public boolean canContinueToUse() {
+            return targetLog != null && sleepPhase == 0 && !isWalkingUnderLeaves()
+                    && leafClimbPhase == 0
+                    && (autoClimbingTree || getNavigation().isInProgress())
+                    && distanceToSqr(targetX, getY(), targetZ) < 196.0;
+        }
 
-            if (distance < bestDistance) {
-                bestDistance = distance;
-                bestLog = pos.immutable();
+        @Override
+        public void start() {
+            autoClimbingTree = false;
+            setClimbingLeafWall(false);
+            activeTreeX = targetLog.getX();
+            activeTreeZ = targetLog.getZ();
+            activeTreeTopY = targetLog.getY();
+            while (activeTreeTopY < level().getMaxY()
+                    && level().getBlockState(new BlockPos(activeTreeX,
+                            activeTreeTopY + 1, activeTreeZ)).is(BlockTags.LOGS)) {
+                activeTreeTopY++;
+            }
+            preferredCanopyDirection = new Vec3(
+                    targetX - (activeTreeX + 0.5), 0,
+                    targetZ - (activeTreeZ + 0.5)).normalize();
+            getNavigation().moveTo(targetX, targetLog.getY(), targetZ, 1.25);
+        }
+
+        @Override
+        public void tick() {
+            if (targetLog == null || sleepPhase != 0 || isWalkingUnderLeaves()) return;
+
+            // Ao chegar ao lado do tronco, assume a escalada sem depender
+            // de uma colisão horizontal perfeita com o bloco.
+            if (!autoClimbingTree && distanceToSqr(
+                    targetLog.getX() + 0.5, getY() + 0.5, targetLog.getZ() + 0.5
+            ) < 5.0 && getAdjacentLogDirection() != null) {
+                autoClimbingTree = true;
+                setClimbingLeafWall(true);
+                Vec3 initialTrunkDirection = getAdjacentLogDirection();
+                if (initialTrunkDirection != null) {
+                    float fixedClimbYaw = (float)(Math.atan2(-initialTrunkDirection.x,
+                            initialTrunkDirection.z) * 180.0 / Math.PI);
+                    MacacoEntity.this.setYRot(fixedClimbYaw);
+                    MacacoEntity.this.setYHeadRot(fixedClimbYaw);
+                }
+                getNavigation().stop();
+                setNoGravity(true);
             }
         }
 
-        if (bestLog != null) {
-            this.getNavigation().moveTo(
-                    bestLog.getX() + 1.5,
-                    bestLog.getY(),
-                    bestLog.getZ() + 0.5,
-                    1.25
-            );
+        @Override
+        public void stop() {
+            if (!isWalkingUnderLeaves()) autoClimbingTree = false;
+            setClimbingLeafWall(false);
+            targetLog = null;
+            cooldown = 12 + random.nextInt(19);
         }
     }
+
     @Override
     public boolean onClimbable() {
-        return this.isWalkingUnderLeaves()
+        // A pose invertida sob a copa não é escalada: run_pe só entra
+        // quando o macaco está realmente subindo em madeira.
+        return this.autoClimbingTree
                 || (this.horizontalCollision && getAdjacentLogDirection() != null);
     }
     @Override
@@ -402,44 +1330,441 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         if (leafClimbPhase == 1) {
-            // Sobe a partir da ultima folha.
-            double nextY = Math.min(
-                    this.getY() + 0.08,
-                    leafClimbTargetY
-            );
+            // Só abandona a tentativa depois de ficar realmente sem avançar por até 10 segundos.
+            if (Double.isNaN(leafClimbLastX)) {
+                leafClimbLastX = getX();
+                leafClimbLastY = getY();
+                leafClimbLastZ = getZ();
+            } else {
+                double moved = Math.sqrt(Math.pow(getX() - leafClimbLastX, 2)
+                        + Math.pow(getY() - leafClimbLastY, 2)
+                        + Math.pow(getZ() - leafClimbLastZ, 2));
+                if (moved > 0.012) leafClimbStuckTicks = 0;
+                else leafClimbStuckTicks++;
+                leafClimbLastX = getX();
+                leafClimbLastY = getY();
+                leafClimbLastZ = getZ();
+                if (leafClimbStuckTicks >= 200) {
+                    dropAndRetryTree();
+                    return;
+                }
+            }
+            // Primeiro avança um bloco inteiro para fora da borda. Só depois
+            // procura a parede e calcula quantos blocos precisa subir.
+            if (edgeForwardRemaining > 0.001) {
+                Vec3 forward = leafDirection.lengthSqr() > 0.001
+                        ? leafDirection.normalize() : Vec3.ZERO;
+                if (forward.lengthSqr() < 0.001) {
+                    this.setDeltaMovement(Vec3.ZERO);
+                    return;
+                }
+                double step = Math.min(getMovementStep(), edgeForwardRemaining);
+                double dx = forward.x * step;
+                double dz = forward.z * step;
+                if (!hasClearance(dx, 0, dz) || !hasHeadClearance(dx, 0, dz)) {
+                    // Sem espaço para sair da borda: devolve a gravidade imediatamente.
+                    dropAndRetryTree();
+                    return;
+                }
+                setPos(getX() + dx, getY(), getZ() + dz);
+                edgeForwardRemaining -= step;
+                setDeltaMovement(Vec3.ZERO);
+                if (edgeForwardRemaining <= 0.001) {
+                    edgeForwardRemaining = 0;
+                    BlockPos frontColumn = BlockPos.containing(getX(), getY(), getZ());
+                    leafClimbTargetY = getCanopyExitHeight(frontColumn, forward);
+                }
+                return;
+            }
 
-            this.setPos(this.getX(), nextY, this.getZ());
+            // A subida lateral pode começar mesmo com uma folha ainda sobre o macaco.
+            // O corpo já fica ereto e sobe encostado na lateral da copa.
+            leavingCanopyEdge = false;
+            // A escalada lateral é feita na vertical, com o corpo ereto e
+            // encostado na parede de folhas. Nunca sobe diagonalmente no vazio.
+            setWalkingUnderLeaves(false);
+            Vec3 outward = leafDirection.lengthSqr() > 0.001
+                    ? leafDirection.normalize() : Vec3.ZERO;
+            BlockPos wall = findLeafWallAnchor(outward);
+
+            // Depois de subir mais de 2 blocos pela lateral, interrompe a
+            // escalada vertical e avança para a frente, para pousar no topo.
+            if (getY() - leafClimbStartY >= 2.3) {
+                setClimbingLeafWall(false);
+                if (findTopLandingBehind()) {
+                    leafClimbPhase = 2;
+                    setLeafMoving(true);
+                    this.setDeltaMovement(Vec3.ZERO);
+                    return;
+                }
+                // Sem apoio à frente, não fica suspenso: procura outra face
+                // escalável antes de desistir desta copa.
+                Vec3 alternate = findDynamicLeafWallDirection();
+                if (alternate.lengthSqr() > 0.001
+                        && Math.abs(leafDirection.normalize().dot(alternate.normalize())) < 0.90) {
+                    leafDirection = alternate.normalize();
+                    leafWallPositionLocked = false;
+                    leafClimbTargetY = getCanopyWallTopY(leafDirection);
+                    leafClimbStartY = getY();
+                    this.setDeltaMovement(Vec3.ZERO);
+                    return;
+                }
+                dropAndRetryTree();
+                return;
+            }
+
+            // A cada tick confirma novamente a parede e o espaço acima.
+            // Se alguém colocar/retirar um bloco, abandona a rota obstruída
+            // e procura outra parede acessível em todas as direções.
+            boolean currentRouteClear = false;
+            if (wall != null) {
+                double testOffset = 0.5 + getBbWidth() * 0.5 + 0.18;
+                double testX = wall.getX() + 0.5 + outward.x * testOffset - getX();
+                double testZ = wall.getZ() + 0.5 + outward.z * testOffset - getZ();
+                double testLength = Math.sqrt(testX * testX + testZ * testZ);
+                if (testLength > 0.035) {
+                    testX = testX / testLength * 0.035;
+                    testZ = testZ / testLength * 0.035;
+                }
+                currentRouteClear = hasClearClimbPath(testX, testZ, 0.08);
+            }
+            if (!currentRouteClear) {
+                // Se esta lateral não permite subir, tenta outra face da copa.
+                searchAlternateCanopyEdge = true;
+                Vec3 alternateWallDirection = findDynamicLeafWallDirection();
+                boolean genuinelyDifferentFace = alternateWallDirection.lengthSqr() > 0.001
+                        && Math.abs(outward.dot(alternateWallDirection.normalize())) < 0.90;
+                if (genuinelyDifferentFace) {
+                    // Só troca de face quando encontrou uma direção realmente diferente.
+                    // Isso impede o macaco de girar repetidamente tentando a mesma parede.
+                    leafDirection = alternateWallDirection.normalize();
+                    outward = leafDirection;
+                    wall = findLeafWallAnchor(outward);
+                    leafWallPositionLocked = false;
+                    if (wall != null) {
+                        float newYaw = (float)(Math.atan2(-outward.x, outward.z)
+                                * 180.0 / Math.PI) + 205.0F;
+                        turnSmoothly(newYaw, 8.0F);
+                    }
+                } else {
+                    // Sem outra face válida, avança para o topo se houver apoio;
+                    // caso contrário encerra a tentativa em vez de ficar girando.
+                    setClimbingLeafWall(false);
+                    if (findTopLandingBehind()) {
+                        leafClimbPhase = 2;
+                        setLeafMoving(true);
+                        this.setDeltaMovement(Vec3.ZERO);
+                    } else {
+                        dropAndRetryTree();
+                    }
+                    return;
+                }
+            }
+
+            if (wall != null) {
+                setClimbingLeafWall(true);
+                // Durante a subida lateral, somente a orientação visual fica invertida.
+                float backToWallYaw = (float)(Math.atan2(-outward.x, outward.z)
+                        * 180.0 / Math.PI) + 205.0F;
+                turnSmoothly(backToWallYaw, 12.0F);
+                double sideOffset = 0.5 + getBbWidth() * 0.5 + 0.18;
+                if (!leafWallPositionLocked) {
+                    double wallX = wall.getX() + 0.5 + outward.x * sideOffset;
+                    double wallZ = wall.getZ() + 0.5 + outward.z * sideOffset;
+                    double correctionX = wallX - this.getX();
+                    double correctionZ = wallZ - this.getZ();
+                    double correctionLength = Math.sqrt(correctionX * correctionX + correctionZ * correctionZ);
+
+                    // Ajusta a posição uma única vez. Depois trava X/Z para
+                    // subir em linha reta, sem balançar o corpo para os lados.
+                    if (correctionLength > 0.045) {
+                        double alignStep = Math.min(getMovementStep(), correctionLength);
+                        double alignX = correctionX / correctionLength * alignStep;
+                        double alignZ = correctionZ / correctionLength * alignStep;
+                        if (hasClearance(alignX, 0, alignZ)
+                                && hasHeadClearance(alignX, 0, alignZ)) {
+                            this.setPos(this.getX() + alignX, this.getY(), this.getZ() + alignZ);
+                            this.setDeltaMovement(Vec3.ZERO);
+                            return;
+                        }
+
+                        // Se não consegue alinhar com a parede, não repete a
+                        // tentativa no mesmo ponto indefinidamente. Procura uma
+                        // face diferente; se não houver, tenta entrar no topo.
+                        Vec3 alternate = findDynamicLeafWallDirection();
+                        if (alternate.lengthSqr() > 0.001
+                                && Math.abs(outward.dot(alternate.normalize())) < 0.90) {
+                            leafDirection = alternate.normalize();
+                            leafWallPositionLocked = false;
+                            leafClimbTargetY = getCanopyWallTopY(leafDirection);
+                            this.setDeltaMovement(Vec3.ZERO);
+                            return;
+                        }
+                        setClimbingLeafWall(false);
+                        if (findTopLandingBehind()) {
+                            leafClimbPhase = 2;
+                            setLeafMoving(true);
+                            this.setDeltaMovement(Vec3.ZERO);
+                            return;
+                        }
+                        dropAndRetryTree();
+                        return;
+                    }
+                    leafWallLockedX = this.getX();
+                    leafWallLockedZ = this.getZ();
+                    leafWallPositionLocked = true;
+                }
+
+                double nextY = Math.min(this.getY() + getMovementStep() * 1.5, leafClimbTargetY);
+                double stepY = nextY - this.getY();
+                if (stepY > 0
+                        && hasClearClimbPath(0, 0, stepY)
+                        && hasHeadClearance(0, stepY, 0)) {
+                    this.setPos(leafWallLockedX, nextY, leafWallLockedZ);
+                } else {
+                    // Chegou ao fim vertical da parede. Procura apoio no topo
+                    // e avança para dentro da copa, sem continuar subindo no vazio.
+                    setClimbingLeafWall(false);
+                    if (findTopLandingBehind()) {
+                        leafClimbPhase = 2;
+                        setLeafMoving(true);
+                        this.setDeltaMovement(Vec3.ZERO);
+                        return;
+                    }
+                    dropAndRetryTree();
+                    return;
+                }
+            } else {
+                // A parede acabou: tenta imediatamente avançar para o topo da copa.
+                // findTopLandingBehind procura a superfície do lado de dentro,
+                // na direção oposta à parede que estava sendo escalada.
+                setClimbingLeafWall(false);
+                if (findTopLandingBehind()) {
+                    leafClimbPhase = 2;
+                    setLeafMoving(true);
+                    this.setDeltaMovement(Vec3.ZERO);
+                    return;
+                }
+                dropAndRetryTree();
+                return;
+            }
             this.setDeltaMovement(Vec3.ZERO);
             return;
         }
 
         if (leafClimbPhase == 2) {
-            // Continua na mesma direcao sobre a copa.
-            Vec3 direction = leafDirection.normalize();
+            setClimbingLeafWall(false);
+            // Ao alcançar a superfície superior, volta à orientação normal.
+            float topYaw = (float)(Math.atan2(-leafDirection.x, leafDirection.z)
+                    * 180.0 / Math.PI);
+            turnSmoothly(topYaw, 12.0F);
 
-            this.setPos(
-                    this.getX() + direction.x * 0.06,
-                    this.getY(),
-                    this.getZ() + direction.z * 0.06
-            );
+            if (!hasLeafLandingTarget && !findTopLandingBehind()) {
+                dropAndRetryTree();
+                return;
+            }
 
-            this.setDeltaMovement(Vec3.ZERO);
-            return;
-        }
+            double dx = leafLandingX - getX();
+            double dz = leafLandingZ - getZ();
+            double dy = leafLandingY - getY();
 
-        if (this.isWalkingUnderLeaves()) {
-            if (leafDirection.lengthSqr() > 0.001) {
-                Vec3 movement = leafDirection.normalize().scale(0.06);
-                this.move(MoverType.SELF, movement);
+            // Primeiro sobe até a altura da superfície. Só depois avança
+            // horizontalmente para dentro da copa, evitando cortar a parede.
+            if (dy > 0.04) {
+                double stepY = Math.min(getMovementStep() * 1.5, dy);
+                if (hasClearance(0, stepY, 0)
+                        && hasHeadClearance(0, stepY, 0)) {
+                    this.setPos(getX(), getY() + stepY, getZ());
+                } else {
+                    dropAndRetryTree();
+                    return;
+                }
+            } else {
+                double horizontalDistance = Math.sqrt(dx * dx + dz * dz);
+                if (horizontalDistance <= 0.10) {
+                    // Pousou no topo: encerra a escalada e volta a andar normalmente.
+                    leafClimbPhase = 0;
+                    hasLeafLandingTarget = false;
+                    leafWallPositionLocked = false;
+                    leafDirectionTimer = 18;
+                    setClimbingLeafWall(false);
+                    this.setWalkingUnderLeaves(false);
+                    this.setNoGravity(false);
+                    setLeafMoving(false);
+                    if (searchAlternateCanopyEdge) {
+                        // Pousou no topo: escolhe uma nova borda perpendicular
+                        // à lateral bloqueada, em vez de insistir no mesmo lado.
+                        Vec3 oldOutward = leafDirection.lengthSqr() > 0.001
+                                ? leafDirection.normalize() : new Vec3(0, 0, 1);
+                        leafDirection = new Vec3(-oldOutward.z, 0, oldOutward.x).normalize();
+                        searchAlternateCanopyEdge = false;
+                    } else {
+                        leafDirection = Vec3.ZERO;
+                    }
+                } else {
+                    double step = Math.min(getMovementStep() * 1.5, horizontalDistance);
+                    double mx = dx / horizontalDistance * step;
+                    double mz = dz / horizontalDistance * step;
+                    double nextX = getX() + mx;
+                    double nextZ = getZ() + mz;
+
+                    // Confirma apoio real sob o próximo ponto antes de avançar.
+                    if (hasLandingSupportAt(nextX, nextZ, leafLandingY)
+                            && hasClearance(mx, 0, mz)
+                            && hasHeadClearance(mx, 0, mz)) {
+                        this.setPos(nextX, getY(), nextZ);
+                        float yaw = (float)(Math.atan2(-dx, dz) * 180.0 / Math.PI);
+                        turnSmoothly(yaw, 8.0F);
+                    } else {
+                        // Sem caminho ou apoio à frente, solta a copa e cai.
+                        dropAndRetryTree();
+                        return;
+                    }
+                }
             }
 
             this.setDeltaMovement(Vec3.ZERO);
             return;
         }
 
+        if (autoClimbingTree) {
+            // A copa tem prioridade sobre a detecção lateral do tronco.
+            // Isso impede que o macaco abandone a escalada antes de alcançar as folhas.
+            BlockPos canopySupport = getY() + getBbHeight() >= activeTreeTopY + 0.95
+                    ? findCanopyEntrySupport() : null;
+            if (canopySupport != null) {
+                if (alignUnderCanopy(canopySupport)) {
+                    autoClimbingTree = false;
+            setClimbingLeafWall(false);
+                    setWalkingUnderLeaves(true);
+                    setNoGravity(true);
+                    // Ao alcançar a folha no alto, começa recuando para longe
+                    // do tronco, evitando avançar contra a madeira da copa.
+                    // Ao chegar ao alto, inicia obrigatoriamente pelo lado de trás
+                    // (afastando-se do tronco). Mantém essa direção antes de
+                    // permitir que a busca dinâmica escolha outra rota.
+                    leafDirection = getBackwardFromFacing();
+                    setLeafMoving(leafDirection.lengthSqr() > 0.001);
+                    leafDirectionTimer = 18;
+                }
+                this.setDeltaMovement(Vec3.ZERO);
+                return;
+            }
+
+            // Troncos dentro da copa não são um novo alvo: a prioridade é
+            // alcançar as folhas e continuar até encontrar a borda.
+            Vec3 trunkDirection = getAdjacentLogDirection();
+            if (trunkDirection == null) {
+                // Sem contato com a madeira, só aceita a copa específica da árvore
+                // tocada e apenas depois de alcançar a altura do topo do tronco.
+                BlockPos ownCanopy = getY() + getBbHeight() >= activeTreeTopY + 0.95
+                        ? findCanopyEntrySupport() : null;
+                if (ownCanopy != null && alignUnderCanopy(ownCanopy)) {
+                    autoClimbingTree = false;
+            setClimbingLeafWall(false);
+                    setWalkingUnderLeaves(true);
+                    setNoGravity(true);
+                    // Começa pelo lado de trás da árvore, afastando-se do tronco.
+                    // Não recalcula a direção nos primeiros ticks para evitar
+                    // que a IA escolha andar para a frente ao entrar na copa.
+                    leafDirection = getBackwardFromFacing();
+                    setLeafMoving(leafDirection.lengthSqr() > 0.001);
+                    leafDirectionTimer = 18;
+                    this.setDeltaMovement(Vec3.ZERO);
+                    return;
+                }
+                // Não usa folhas de árvores vizinhas como apoio. Sem o topo
+                // da madeira e sem a copa desta árvore, solta e tenta outra.
+                dropAndRetryTree();
+                return;
+            } else {
+                // Mantém a direção definida ao iniciar a escalada: sobe reto,
+                // sem girar para os lados procurando outra face do tronco.
+                double climbStep = getMovementStep() * 1.5;
+                if (hasClearance(0, climbStep, 0)) {
+                    this.setPos(this.getX(), this.getY() + climbStep, this.getZ());
+                    this.setDeltaMovement(Vec3.ZERO);
+                    return;
+                }
+
+                // Não contorna o tronco pelas laterais: se a subida reta
+                // estiver bloqueada, não muda de face nem gira para o lado.
+                // Só procura a copa desta árvore se já alcançou a altura final
+                // do tronco; antes disso não salta para folhas laterais.
+                canopySupport = getY() + getBbHeight() >= activeTreeTopY + 0.95
+                        ? findCanopyEntrySupport() : null;
+                if (canopySupport != null) {
+                    if (alignUnderCanopy(canopySupport)) {
+                        autoClimbingTree = false;
+            setClimbingLeafWall(false);
+                        setWalkingUnderLeaves(true);
+                        setNoGravity(true);
+                        leafDirection = getBackwardFromFacing();
+                        setLeafMoving(leafDirection.lengthSqr() > 0.001);
+                        leafDirectionTimer = 0;
+                    }
+                    this.setDeltaMovement(Vec3.ZERO);
+                    return;
+                }
+
+                dropAndRetryTree();
+                return;
+            }
+        }
+
+        if (this.isWalkingUnderLeaves()) {
+            if (isLeafMoving() && leafDirection.lengthSqr() > 0.001) {
+                Vec3 movement = leafDirection.normalize().scale(getMovementStep());
+                double nextX = getX() + movement.x;
+                double nextZ = getZ() + movement.z;
+
+                // Não ultrapassa a última folha: só avança se a próxima posição
+                // também estiver apoiada por uma copa contínua.
+                // Se houver qualquer bloco que não seja folha na área da cabeça,
+                // abandona imediatamente a copa: não tenta atravessar nem contornar por dentro.
+                if (!hasHeadClearance(movement.x, 0, movement.z)) {
+                    // Madeira na lateral da rota não encerra a caminhada:
+                    // recalcula uma direção livre e contorna o tronco pela copa.
+                    BlockPos currentSupport = getLeafSupportAbove();
+                    Vec3 alternate = currentSupport == null
+                            ? Vec3.ZERO : findAdjacentLeafDirection(currentSupport);
+                    if (alternate.lengthSqr() > 0.001
+                            && alternate.dot(leafDirection.normalize()) < 0.995) {
+                        leafDirection = alternate;
+                        leafDirectionTimer = 12;
+                        setLeafMoving(true);
+                        this.setDeltaMovement(Vec3.ZERO);
+                        return;
+                    }
+                    setLeafMoving(false);
+                    leafDirectionTimer = 0;
+                    this.setDeltaMovement(Vec3.ZERO);
+                    return;
+                }
+
+                if (hasClearance(movement.x, 0, movement.z)
+                        && hasCanopySupportAt(nextX, nextZ)) {
+                    leafNoRouteTicks = 0;
+                    this.move(MoverType.SELF, movement);
+                } else {
+                    // Sem apoio à frente, para e reavalia a rota antes de avançar.
+                    setLeafMoving(false);
+                    leafDirectionTimer = 0;
+                    leafNoRouteTicks++;
+                    this.setDeltaMovement(Vec3.ZERO);
+                }
+            }
+            this.setDeltaMovement(Vec3.ZERO);
+            return;
+        }
+
         if (this.horizontalCollision && getAdjacentLogDirection() != null) {
+            setClimbingLeafWall(true);
             Vec3 movement = this.getDeltaMovement();
-            this.setDeltaMovement(movement.x, 0.22, movement.z);
+            double climbStep = getMovementStep() * 1.5;
+            double climbSpeed = hasClearance(0, climbStep, 0)
+                    ? climbStep : 0.0;
+            this.setDeltaMovement(movement.x, climbSpeed, movement.z);
         }
 
         super.travel(travelVector);
@@ -459,7 +1784,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         if (stack.is(Items.COCOA_BEANS)
                 && eatingParticleTicks <= 0) {
 
-            eatingParticleTicks = 10;
+            eatingParticleTicks = 90;
             crumbTimer = 0;
 
             if (!this.level().isClientSide()) {
@@ -476,16 +1801,36 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
     @Override
     public void tick() {
-        this.setNoGravity(false);
         super.tick();
 
         updateSleep();
 
         if (!this.level().isClientSide()) {
+            if (rejectedTreeTicks > 0) {
+                rejectedTreeTicks--;
+                if (rejectedTreeTicks == 0) {
+                    rejectedTreeX = Integer.MIN_VALUE;
+                    rejectedTreeZ = Integer.MIN_VALUE;
+                }
+            }
             if (leafClimbPhase == 0) {
-                boolean underLeaves =
-                        sleepPhase == 0 && getLeafSupportAbove() != null;
+                boolean hasLeafSupport = getLeafSupportAbove() != null;
+                if (hasLeafSupport) {
+                    leafSupportGraceTicks = 6;
+                } else if (leafSupportGraceTicks > 0) {
+                    leafSupportGraceTicks--;
+                }
 
+                // Mantém a pose invertida por alguns ticks durante pequenas falhas
+                // de detecção, evitando tremedeira ao passar entre folhas.
+                boolean underLeaves = sleepPhase == 0 &&
+                        (hasLeafSupport || (isWalkingUnderLeaves()
+                                && (leafSupportGraceTicks > 0 || leafNoRouteTicks > 0)));
+
+                if (underLeaves) {
+                    autoClimbingTree = false;
+            setClimbingLeafWall(false);
+                }
                 this.setWalkingUnderLeaves(underLeaves);
 
                 if (underLeaves) {
@@ -501,22 +1846,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         this.setNoGravity(
                 sleepPhase == 0 &&
-                (this.isWalkingUnderLeaves() || leafClimbPhase == 1)
+                (this.isWalkingUnderLeaves() || leafClimbPhase == 1
+                        || leafClimbPhase == 2 || autoClimbingTree)
         );
-if (!this.level().isClientSide() && sleepPhase == 0
-                && !this.isWalkingUnderLeaves() && leafClimbPhase == 0) {
-            if (treeSearchTimer > 0) {
-                treeSearchTimer--;
-            } else {
-                seekNearbyTree();
-                treeSearchTimer = 40;
-            }
-        }
-        Vec3 logDirection = getAdjacentLogDirection();
-        if (logDirection != null) {
-            float yaw = (float)(Math.atan2(-logDirection.x, logDirection.z) * 180.0 / Math.PI);
-            this.setYRot(yaw);
-        }
+
         updateMonkeySound();
 
         if (eatingParticleTicks <= 0) {
@@ -587,19 +1920,31 @@ if (!this.level().isClientSide() && sleepPhase == 0
         controllers.add(
                 new AnimationController<>("macaco_controller", state -> {
 
-                    if (sleepPhase == 1) {
-                        return state.setAndContinue(SLEEP_START);
+                    if (sleepPhase != 0) {
+                        return state.setAndContinue(SLEEP);
                     }
 
-                    if (sleepPhase == 2) {
-                        return state.setAndContinue(SLEEP_HOLD);
+                    if (eatingParticleTicks > 0) {
+                        return state.setAndContinue(EATING);
                     }
 
-                    if (sleepPhase == 3) {
-                        return state.setAndContinue(SLEEP_END);
+                    // run_pe é exclusivo da subida lateral pela parede de folhas.
+                    // No tronco, onClimbable() mantém o macaco ereto e usa a animação RUN.
+                    if (leafClimbPhase == 1
+                            || (isClimbingLeafWall() && !this.onClimbable())) {
+                        return state.setAndContinue(RUN_PE);
                     }
 
-                    if (leafClimbPhase != 0 || this.onClimbable()) {
+                    // No tronco e na parte superior da copa, mantém a animação normal.
+                    if (leafClimbPhase == 2) {
+                        return state.setAndContinue(RUN);
+                    }
+
+                    if (this.isWalkingUnderLeaves()) {
+                        // Sem rota detectada, fica parado em IDLE enquanto procura novamente.
+                        return state.setAndContinue(isLeafMoving() ? RUN : IDLE);
+                    }
+                    if (this.onClimbable()) {
                         return state.setAndContinue(RUN);
                     }
 
@@ -627,8 +1972,28 @@ if (!this.level().isClientSide() && sleepPhase == 0
         return this.entityData.get(ANDANDO_INVERTIDO);
     }
 
+    public boolean isClimbingLeafWall() {
+        return this.entityData.get(ESCALANDO_LATERAL);
+    }
+
+    public boolean isClimbingCanopyWall() {
+        return leafClimbPhase == 1 && isClimbingLeafWall();
+    }
+
+    private void setClimbingLeafWall(boolean value) {
+        this.entityData.set(ESCALANDO_LATERAL, value);
+    }
+
     public void setWalkingUnderLeaves(boolean value) {
         this.entityData.set(ANDANDO_INVERTIDO, value);
+    }
+
+    public boolean isLeafMoving() {
+        return this.entityData.get(MOVENDO_NAS_FOLHAS);
+    }
+
+    private void setLeafMoving(boolean value) {
+        this.entityData.set(MOVENDO_NAS_FOLHAS, value);
     }
     public boolean isSleepingForTexture() {
         return sleepPhase != 0;

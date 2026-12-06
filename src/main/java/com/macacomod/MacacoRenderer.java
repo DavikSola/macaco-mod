@@ -23,6 +23,8 @@ public class MacacoRenderer
     ) {
         super.extractRenderState(entity, state, partialTick);
         state.isUpsideDown = entity.isWalkingUnderLeaves();
+        // Usa esta flag apenas para girar o modelo durante a subida lateral das folhas.
+        state.isAutoSpinAttack = entity.isClimbingCanopyWall();
     }
 
     @Override
@@ -34,25 +36,31 @@ public class MacacoRenderer
         LivingEntityRenderState state = renderPassInfo.renderState();
 
         boolean underLeaves = state.isUpsideDown;
-
-        // Impede a rotação automática de 180 graus do GeckoLib.
+        boolean climbingCanopyWall = state.isAutoSpinAttack;
         state.isUpsideDown = false;
+        state.isAutoSpinAttack = false;
 
         try {
             super.applyRotations(renderPassInfo, poseStack, scale);
         } finally {
             state.isUpsideDown = underLeaves;
+            state.isAutoSpinAttack = false;
         }
 
-        // Embaixo das folhas: rotação de 90 graus.
+        // Gira 180 graus somente durante a animação de subida na lateral da copa.
+        // Ao alcançar o topo, a flag desliga e o macaco volta à orientação normal.
+        if (climbingCanopyWall) {
+            poseStack.rotateDegrees(Axis.YP, 180.0F);
+        }
+
+        // Só fica invertido quando anda por baixo da copa.
         if (underLeaves) {
             poseStack.translate(
                     0.0F,
                     (state.boundingBoxHeight + 0.1F) / scale,
                     0.0F
             );
-
-            poseStack.rotateDegrees(Axis.ZP, 90.0F);
+            poseStack.rotateDegrees(Axis.ZP, 180.0F);
         }
     }
 }
