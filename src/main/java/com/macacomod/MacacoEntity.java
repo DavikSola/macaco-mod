@@ -214,6 +214,14 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 sleepStartDelay = -1;
             }
 
+            // Se a noite acabar ou ele perder o apoio durante a animação de
+            // deitar, inicia a animação de acordar para não ficar preso no meio.
+            if (sleepPhase == 1 && (!night || !safeToSleep)) {
+                setSleepPhase(3);
+                sleepAnimationTicks = 0;
+                sleepStartDelay = -1;
+            }
+
             // Ao amanhecer, cada macaco espera um tempo diferente antes de acordar.
             // Se perder o apoio ou começar a escalar, acorda sem atraso por segurança.
             if (sleepPhase == 2 && !night) {
