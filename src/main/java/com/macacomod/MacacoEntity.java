@@ -794,27 +794,27 @@ public class MacacoEntity extends Animal implements GeoEntity {
         if (outward.lengthSqr() < 0.001) return getY() + 1.0;
         Vec3 dir = outward.normalize();
         Vec3 side = new Vec3(-dir.z, 0, dir.x);
-        int highestLeafY = Integer.MIN_VALUE;
+        int highestSupportY = Integer.MIN_VALUE;
 
         for (double depth : new double[]{0.40, 0.60, 0.80}) {
             for (double lateral : new double[]{-0.40, 0.0, 0.40}) {
-                for (int dy = 0; dy <= 10; dy++) {
+                for (int dy = -2; dy <= 16; dy++) {
                     BlockPos candidate = BlockPos.containing(
                             getX() - dir.x * depth + side.x * lateral,
                             getY() + dy,
                             getZ() - dir.z * depth + side.z * lateral
                     );
-                    if (level().getBlockState(candidate).is(BlockTags.LEAVES)
-                            && isPartOfCanopy(candidate)) {
-                        highestLeafY = Math.max(highestLeafY, candidate.getY());
+                    var state = level().getBlockState(candidate);
+                    if (state.is(BlockTags.LEAVES) || state.is(BlockTags.LOGS)) {
+                        highestSupportY = Math.max(highestSupportY, candidate.getY());
                     }
                 }
             }
         }
 
-        return highestLeafY == Integer.MIN_VALUE
+        return highestSupportY == Integer.MIN_VALUE
                 ? getY() + 1.0
-                : Math.max(getY() + 1.0, highestLeafY + 1.0);
+                : Math.max(getY() + 1.0, highestSupportY + 1.0);
     }
 
     private BlockPos findLeafWallAnchor(Vec3 outward) {
@@ -826,15 +826,21 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         for (double depth : new double[]{0.40, 0.60, 0.80}) {
             for (double lateral : new double[]{-0.40, 0.0, 0.40}) {
-                for (int dy = -2; dy <= 3; dy++) {
+                // A busca acompanha toda a altura da parede; antes ela parava
+                // em +3 blocos e perdia a parede quando o macaco subia.
+                for (int dy = -2; dy <= 12; dy++) {
                     BlockPos candidate = BlockPos.containing(
                             getX() - dir.x * depth + side.x * lateral,
                             getY() + dy,
                             getZ() - dir.z * depth + side.z * lateral
                     );
-                    if (!level().getBlockState(candidate).is(BlockTags.LEAVES)
-                            || !isPartOfCanopy(candidate)
-                            || !isHighEnoughCanopyLeaf(candidate)) {
+                    var state = level().getBlockState(candidate);
+                    boolean climbBlock = state.is(BlockTags.LEAVES)
+                            || state.is(BlockTags.LOGS);
+                    if (!climbBlock || !isHighEnoughCanopyLeaf(candidate)) {
+                        continue;
+                    }
+                    if (state.is(BlockTags.LEAVES) && !isPartOfCanopy(candidate)) {
                         continue;
                     }
 
@@ -929,8 +935,14 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     int baseY = BlockPos.containing(x, getY(), z).getY();
                     BlockPos leaf = BlockPos.containing(x, baseY + heightOffset - 1, z);
 
-                    if (!level().getBlockState(leaf).is(BlockTags.LEAVES)
-                            || !isPartOfCanopy(leaf)) {
+                    var landingState = level().getBlockState(leaf);
+                    boolean leafSupport = landingState.is(BlockTags.LEAVES)
+                            && isPartOfCanopy(leaf);
+                    boolean woodSupport = landingState.is(BlockTags.LOGS)
+                            && !landingState.getCollisionShape(level(), leaf).isEmpty();
+                    // O topo também pode ser madeira: nesse caso o macaco
+                    // conclui a subida e passa a andar normalmente sobre ela.
+                    if (!leafSupport && !woodSupport) {
                         continue;
                     }
 
@@ -1087,7 +1099,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
         // com a última folha. O centro ainda precisa estar apoiado na copa;
         // assim o macaco só inicia a subida quando chega fisicamente à borda.
         Vec3 forward = leafDirection.normalize();
-        double frontOffset = getBbWidth() * 0.5 + 0.025;
+        // Testa além da frente do corpo para reconhecer a última folha
+        // antes de perder o apoio, sem exigir que o macaco avance no vazio.
+        double frontOffset = Math.max(0.55, getBbWidth() * 0.5 + 0.10);
         boolean supportAtCenter = hasCanopySupportAt(getX(), getZ());
         boolean supportAtFront = hasCanopySupportAt(
                 getX() + forward.x * frontOffset,
