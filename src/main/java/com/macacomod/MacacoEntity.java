@@ -90,6 +90,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private double leafClimbStartZ = 0;
     private boolean leavingCanopyEdge = false;
     private boolean autoClimbingTree = false;
+            setClimbingLeafWall(false);
     private int edgeExitAttempts = 0;
     // Evita alternar a pose por um único tick quando a detecção da copa falha.
     private int leafSupportGraceTicks = 0;
@@ -733,6 +734,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         edgeForwardRemaining = 0;
         hasLeafLandingTarget = false;
         autoClimbingTree = false;
+            setClimbingLeafWall(false);
         leavingCanopyEdge = false;
         setWalkingUnderLeaves(false);
         setClimbingLeafWall(false);
@@ -1219,6 +1221,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         @Override
         public void start() {
             autoClimbingTree = false;
+            setClimbingLeafWall(false);
             activeTreeX = targetLog.getX();
             activeTreeZ = targetLog.getZ();
             activeTreeTopY = targetLog.getY();
@@ -1243,6 +1246,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     targetLog.getX() + 0.5, getY() + 0.5, targetLog.getZ() + 0.5
             ) < 5.0 && getAdjacentLogDirection() != null) {
                 autoClimbingTree = true;
+                setClimbingLeafWall(true);
                 getNavigation().stop();
                 setNoGravity(true);
             }
@@ -1251,6 +1255,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         @Override
         public void stop() {
             if (!isWalkingUnderLeaves()) autoClimbingTree = false;
+            setClimbingLeafWall(false);
             targetLog = null;
             cooldown = 12 + random.nextInt(19);
         }
@@ -1454,6 +1459,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (canopySupport != null) {
                 if (alignUnderCanopy(canopySupport)) {
                     autoClimbingTree = false;
+            setClimbingLeafWall(false);
                     setWalkingUnderLeaves(true);
                     setNoGravity(true);
                     // Ao alcançar a folha no alto, começa recuando para longe
@@ -1479,6 +1485,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         ? findCanopyEntrySupport() : null;
                 if (ownCanopy != null && alignUnderCanopy(ownCanopy)) {
                     autoClimbingTree = false;
+            setClimbingLeafWall(false);
                     setWalkingUnderLeaves(true);
                     setNoGravity(true);
                     // Começa pelo lado de trás da árvore, afastando-se do tronco.
@@ -1529,6 +1536,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 if (canopySupport != null) {
                     if (alignUnderCanopy(canopySupport)) {
                         autoClimbingTree = false;
+            setClimbingLeafWall(false);
                         setWalkingUnderLeaves(true);
                         setNoGravity(true);
                         leafDirection = getBackwardFromFacing();
@@ -1591,6 +1599,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         if (this.horizontalCollision && getAdjacentLogDirection() != null) {
+            setClimbingLeafWall(true);
             Vec3 movement = this.getDeltaMovement();
             double climbSpeed = hasClearance(0, getMovementStep(), 0)
                     ? getMovementStep() : 0.0;
@@ -1659,6 +1668,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
                 if (underLeaves) {
                     autoClimbingTree = false;
+            setClimbingLeafWall(false);
                 }
                 this.setWalkingUnderLeaves(underLeaves);
 
