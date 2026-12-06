@@ -1306,7 +1306,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         if (leafClimbPhase == 1) {
-            // Só abandona a tentativa depois de ficar realmente sem avançar.
+            // Só abandona a tentativa depois de ficar realmente sem avançar por até 10 segundos.
             if (Double.isNaN(leafClimbLastX)) {
                 leafClimbLastX = getX();
                 leafClimbLastY = getY();
@@ -1320,7 +1320,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafClimbLastX = getX();
                 leafClimbLastY = getY();
                 leafClimbLastZ = getZ();
-                if (leafClimbStuckTicks >= 40) {
+                if (leafClimbStuckTicks >= 200) {
                     dropAndRetryTree();
                     return;
                 }
@@ -1338,7 +1338,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 double dx = forward.x * step;
                 double dz = forward.z * step;
                 if (!hasClearance(dx, 0, dz) || !hasHeadClearance(dx, 0, dz)) {
-                    // Aguarda a tentativa; só cai se permanecer parado por 40 ticks.
+                    // Aguarda até 10 segundos; se o bloco for quebrado, a rota é reavaliada a cada tick.
                     this.setDeltaMovement(Vec3.ZERO);
                     return;
                 }
@@ -1385,7 +1385,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     outward = alternateWallDirection;
                     wall = findLeafWallAnchor(outward);
                     float newYaw = (float)(Math.atan2(-outward.x, outward.z)
-                            * 180.0 / Math.PI) + 195.0F;
+                            * 180.0 / Math.PI) + 205.0F;
                     turnSmoothly(newYaw, 8.0F);
                 } else {
                     // Não continua tentando atravessar a parede bloqueada.
@@ -1397,7 +1397,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 setClimbingLeafWall(true);
                 // Durante a subida lateral, somente a orientação visual fica invertida.
                 float backToWallYaw = (float)(Math.atan2(-outward.x, outward.z)
-                        * 180.0 / Math.PI) + 195.0F;
+                        * 180.0 / Math.PI) + 205.0F;
                 turnSmoothly(backToWallYaw, 12.0F);
                 double sideOffset = 0.5 + getBbWidth() * 0.5 + 0.18;
                 if (!leafWallPositionLocked) {
