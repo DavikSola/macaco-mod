@@ -115,6 +115,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private boolean hasLeafLandingTarget = false;
     // Mantém a mesma coluna horizontal durante toda a subida lateral.
     private boolean leafWallPositionLocked = false;
+    // Quando uma lateral é impossível, volta ao topo e procura outra borda.
+    private boolean searchAlternateCanopyEdge = false;
     private int leafClimbTopRetries = 0;
     private double leafWallLockedX = 0;
     private double leafWallLockedZ = 0;
@@ -978,61 +980,53 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // Procura um bloco de folhas firme atrás da direção de subida.
     // Só aceita posições com espaço livre para o corpo inteiro.
     private boolean findTopLandingBehind() {
-        // leafDirection aponta para fora da lateral da copa.
-        // Quando a parede de folhas termina, o macaco avança para DENTRO
-        // da copa, na direção oposta, até encontrar a superfície superior.
+        // leafDirection aponta para fora da parede. O avanço pedido é reto
+        // para a FRENTE, para dentro da copa (direção oposta à parede).
         Vec3 outward = leafDirection.lengthSqr() > 0.001
                 ? leafDirection.normalize()
                 : new Vec3(-Math.sin(getYRot() * Math.PI / 180.0), 0,
                            Math.cos(getYRot() * Math.PI / 180.0));
         Vec3 forward = outward.scale(-1.0);
-        Vec3 side = new Vec3(-forward.z, 0, forward.x);
         int feetY = BlockPos.containing(getX(), getY(), getZ()).getY();
 
         double bestScore = Double.MAX_VALUE;
         boolean found = false;
         double bestX = 0, bestY = 0, bestZ = 0;
 
-        // Procura apoio progressivamente MAIS À FRENTE, para dentro da copa.
-        // Não exige que o caminho inteiro esteja livre nesta busca: a fase 2
-        // avança passo a passo e verifica colisão e apoio antes de cada passo.
+        // Busca somente na linha da frente. Não escolhe um alvo lateral:
+        // o deslocamento da transição deve ser para dentro da copa.
         for (double distance : new double[]{0.35, 0.55, 0.75, 0.95, 1.15, 1.35, 1.60, 1.85, 2.10}) {
-            for (double lateral : new double[]{0.0, -0.20, 0.20, -0.40, 0.40}) {
-                double x = getX() + forward.x * distance + side.x * lateral;
-                double z = getZ() + forward.z * distance + side.z * lateral;
-                int blockX = BlockPos.containing(x, getY(), z).getX();
-                int blockZ = BlockPos.containing(x, getY(), z).getZ();
+            double x = getX() + forward.x * distance;
+            double z = getZ() + forward.z * distance;
+            int blockX = BlockPos.containing(x, getY(), z).getX();
+            int blockZ = BlockPos.containing(x, getY(), z).getZ();
 
-                for (int dy = -1; dy <= 3; dy++) {
-                    BlockPos support = new BlockPos(blockX, feetY + dy - 1, blockZ);
-                    var state = level().getBlockState(support);
-                    boolean leafSupport = state.is(BlockTags.LEAVES)
-                            && isPartOfCanopy(support);
-                    boolean woodSupport = state.is(BlockTags.LOGS)
-                            && !state.getCollisionShape(level(), support).isEmpty();
-                    if (!leafSupport && !woodSupport) continue;
+            for (int dy = -1; dy <= 3; dy++) {
+                BlockPos support = new BlockPos(blockX, feetY + dy - 1, blockZ);
+                var state = level().getBlockState(support);
+                boolean leafSupport = state.is(BlockTags.LEAVES)
+                        && isPartOfCanopy(support);
+                boolean woodSupport = state.is(BlockTags.LOGS)
+                        && !state.getCollisionShape(level(), support).isEmpty();
+                if (!leafSupport && !woodSupport) continue;
 
-                    double targetY = support.getY() + 1.0;
-                    double moveY = targetY - getY();
-                    if (moveY < -0.05 || moveY > 2.2) continue;
+                double targetY = support.getY() + 1.0;
+                double moveY = targetY - getY();
+                if (moveY < -0.05 || moveY > 2.2) continue;
+                if (!hasClearance(0, Math.max(0, moveY), 0)
+                        || !hasHeadClearance(0, Math.max(0, moveY), 0)) continue;
 
-                    // O pouso precisa ter espaço para o corpo na altura final.
-                    if (!hasClearance(0, Math.max(0, moveY), 0)
-                            || !hasHeadClearance(0, Math.max(0, moveY), 0)) continue;
-
-                    double targetX = blockX + 0.5;
-                    double targetZ = blockZ + 0.5;
-                    double horizontal = Math.sqrt(
-                            Math.pow(targetX - getX(), 2) + Math.pow(targetZ - getZ(), 2));
-                    double score = horizontal + Math.abs(moveY) * 0.7
-                            + Math.abs(lateral) * 0.5;
-                    if (score < bestScore) {
-                        bestScore = score;
-                        bestX = targetX;
-                        bestY = targetY;
-                        bestZ = targetZ;
-                        found = true;
-                    }
+                double targetX = blockX + 0.5;
+                double targetZ = blockZ + 0.5;
+                double horizontal = Math.sqrt(
+                        Math.pow(targetX - getX(), 2) + Math.pow(targetZ - getZ(), 2));
+                double score = horizontal + Math.abs(moveY) * 0.7;
+                if (score < bestScore) {
+                    bestScore = score;
+                    bestX = targetX;
+                    bestY = targetY;
+                    bestZ = targetZ;
+                    found = true;
                 }
             }
         }
@@ -1388,6 +1382,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 currentRouteClear = hasClearClimbPath(testX, testZ, 0.08);
             }
             if (!currentRouteClear) {
+                // Se esta lateral não permite subir, tenta outra face da copa.
+                searchAlternateCanopyEdge = true;
                 Vec3 alternateWallDirection = findDynamicLeafWallDirection();
                 if (alternateWallDirection.lengthSqr() > 0.001) {
                     leafDirection = alternateWallDirection;
@@ -1505,12 +1501,21 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     leafClimbPhase = 0;
                     hasLeafLandingTarget = false;
                     leafWallPositionLocked = false;
-                    leafDirectionTimer = 0;
+                    leafDirectionTimer = 18;
                     setClimbingLeafWall(false);
                     this.setWalkingUnderLeaves(false);
                     this.setNoGravity(false);
                     setLeafMoving(false);
-                    leafDirection = Vec3.ZERO;
+                    if (searchAlternateCanopyEdge) {
+                        // Pousou no topo: escolhe uma nova borda perpendicular
+                        // à lateral bloqueada, em vez de insistir no mesmo lado.
+                        Vec3 oldOutward = leafDirection.lengthSqr() > 0.001
+                                ? leafDirection.normalize() : new Vec3(0, 0, 1);
+                        leafDirection = new Vec3(-oldOutward.z, 0, oldOutward.x).normalize();
+                        searchAlternateCanopyEdge = false;
+                    } else {
+                        leafDirection = Vec3.ZERO;
+                    }
                 } else {
                     double step = Math.min(getMovementStep() * 1.5, horizontalDistance);
                     double mx = dx / horizontalDistance * step;
