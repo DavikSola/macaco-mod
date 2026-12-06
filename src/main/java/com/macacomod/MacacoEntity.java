@@ -1495,18 +1495,37 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     double mx = dx / distance * step;
                     double my = Math.max(0.0, dy / distance * step);
                     double mz = dz / distance * step;
-                    // Nunca desce durante a transição para o topo da copa.
-                    if (hasClearance(mx, my, mz)) {
-                        this.setPos(getX() + mx, getY() + my, getZ() + mz);
+                    // Só avança se o próximo ponto continuar sobre uma folha
+                    // ou madeira real. Espaço livre não significa apoio: isso
+                    // impede que atravesse a borda e fique flutuando no vazio.
+                    double nextX = getX() + mx;
+                    double nextZ = getZ() + mz;
+                    BlockPos nextSupport = BlockPos.containing(
+                            nextX, leafLandingY - 0.06, nextZ);
+                    var nextSupportState = level().getBlockState(nextSupport);
+                    boolean hasRealSupport =
+                            (nextSupportState.is(BlockTags.LEAVES)
+                                    && isPartOfCanopy(nextSupport))
+                            || (nextSupportState.is(BlockTags.LOGS)
+                                    && !nextSupportState.getCollisionShape(level(), nextSupport).isEmpty());
+
+                    // Nunca desce nem avança para uma posição sem apoio.
+                    if (hasRealSupport && hasClearance(mx, my, mz)) {
+                        this.setPos(nextX, getY() + my, nextZ);
                         float yaw = (float)(Math.atan2(-dx, dz) * 180.0 / Math.PI);
                         turnSmoothly(yaw, 8.0F);
                     } else {
-                        // Não insiste no mesmo caminho bloqueado: retoma a subida
-                        // para procurar um ponto de pouso diferente.
+                        // A borda acabou: encerra a transição e devolve a
+                        // gravidade imediatamente, sem dar o passo no vazio.
+                        leafClimbPhase = 0;
                         hasLeafLandingTarget = false;
-                        leafClimbPhase = 1;
-                        leafClimbTargetY = getY() + 0.10;
-                        setLeafMoving(true);
+                        leafWallPositionLocked = false;
+                        setClimbingLeafWall(false);
+                        this.setWalkingUnderLeaves(false);
+                        this.setNoGravity(false);
+                        setLeafMoving(false);
+                        leafDirection = Vec3.ZERO;
+                        this.setDeltaMovement(Vec3.ZERO);
                     }
                 }
             }
