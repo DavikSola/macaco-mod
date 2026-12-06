@@ -1091,14 +1091,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     this.setNoGravity(true);
                     setLeafMoving(true);
                     leafDirectionTimer = 0;
-                } else if (leafClimbTopRetries < 3) {
-                    // A borda pode ter uma copa mais alta ou um pequeno vão.
-                    // Sobe mais 0,35 bloco e procura novamente antes de desistir.
-                    leafClimbTopRetries++;
-                    leafClimbTargetY = getY() + 0.35;
-                    setLeafMoving(true);
                 } else {
-                    // Só abandona depois de procurar em alturas e distâncias maiores.
+                    // A parede terminou, mas não há folha de apoio à frente
+                    // para concluir a subida. Não sobe no vazio nem fica suspenso.
                     dropAndRetryTree();
                     return;
                 }
@@ -1435,12 +1430,29 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         && hasHeadClearance(0, stepY, 0)) {
                     this.setPos(leafWallLockedX, nextY, leafWallLockedZ);
                 } else {
-                    // A parede ou o espaço acima está bloqueado: não fica suspenso.
+                    // Chegou ao fim vertical da parede. Procura apoio no topo
+                    // e avança para dentro da copa, sem continuar subindo no vazio.
+                    setClimbingLeafWall(false);
+                    if (findTopLandingBehind()) {
+                        leafClimbPhase = 2;
+                        setLeafMoving(true);
+                        this.setDeltaMovement(Vec3.ZERO);
+                        return;
+                    }
                     dropAndRetryTree();
                     return;
                 }
             } else {
-                // Não encontrou uma parede de folhas válida para continuar a subida.
+                // A parede acabou: tenta imediatamente avançar para o topo da copa.
+                // findTopLandingBehind procura a superfície do lado de dentro,
+                // na direção oposta à parede que estava sendo escalada.
+                setClimbingLeafWall(false);
+                if (findTopLandingBehind()) {
+                    leafClimbPhase = 2;
+                    setLeafMoving(true);
+                    this.setDeltaMovement(Vec3.ZERO);
+                    return;
+                }
                 dropAndRetryTree();
                 return;
             }
