@@ -1114,15 +1114,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         if (support == null) {
-            // Perdeu a referência das folhas: para, fica em IDLE e aguarda.
-            // Se não recuperar uma rota em 3 segundos, libera a gravidade e cai.
-            setLeafMoving(false);
-            leafDirection = Vec3.ZERO;
-            leafDirectionTimer = 0;
-            leafNoRouteTicks++;
-            if (leafNoRouteTicks >= LEAF_ROUTE_TIMEOUT_TICKS) {
-                dropAndRetryTree();
-            }
+            // Sem folha ou madeira válida diretamente acima, não pode continuar
+            // andando nem permanecer suspenso. Solta a copa imediatamente:
+            // dropAndRetryTree desativa noGravity e aplica velocidade para baixo.
+            dropAndRetryTree();
             return;
         }
         // Recalcula o rumo periodicamente para explorar a copa e procurar suas bordas.
