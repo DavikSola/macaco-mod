@@ -1246,6 +1246,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
             ) < 5.0 && getAdjacentLogDirection() != null) {
                 autoClimbingTree = true;
                 setClimbingLeafWall(true);
+                Vec3 initialTrunkDirection = getAdjacentLogDirection();
+                if (initialTrunkDirection != null) {
+                    float fixedClimbYaw = (float)(Math.atan2(-initialTrunkDirection.x,
+                            initialTrunkDirection.z) * 180.0 / Math.PI);
+                    this.setYRot(fixedClimbYaw);
+                    this.setYHeadRot(fixedClimbYaw);
+                }
                 getNavigation().stop();
                 setNoGravity(true);
             }
@@ -1504,10 +1511,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 dropAndRetryTree();
                 return;
             } else {
-                float climbYaw = (float)(Math.atan2(-trunkDirection.x,
-                        trunkDirection.z) * 180.0 / Math.PI);
-                turnSmoothly(climbYaw, 10.0F);
-
+                // Mantém a direção definida ao iniciar a escalada: sobe reto,
+                // sem girar para os lados procurando outra face do tronco.
                 double climbStep = getMovementStep() * 1.5;
                 if (hasClearance(0, climbStep, 0)) {
                     this.setPos(this.getX(), this.getY() + climbStep, this.getZ());
@@ -1515,22 +1520,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     return;
                 }
 
-                // A subida vertical bloqueou: procura outro lado do tronco
-                // que tenha madeira conectada e espaço livre para o corpo.
-                Vec3 alternateTrunk = findAlternateLogDirection(trunkDirection);
-                if (alternateTrunk.lengthSqr() > 0.001) {
-                    double moveX = alternateTrunk.x * getMovementStep();
-                    double moveZ = alternateTrunk.z * getMovementStep();
-                    if (hasClearance(moveX, 0, moveZ)) {
-                        this.setPos(getX() + moveX, getY(), getZ() + moveZ);
-                        float alternateYaw = (float)(Math.atan2(-alternateTrunk.x,
-                                alternateTrunk.z) * 180.0 / Math.PI);
-                        turnSmoothly(alternateYaw, 10.0F);
-                        this.setDeltaMovement(Vec3.ZERO);
-                        return;
-                    }
-                }
-
+                // Não contorna o tronco pelas laterais: se a subida reta
+                // estiver bloqueada, não muda de face nem gira para o lado.
                 // Só procura a copa desta árvore se já alcançou a altura final
                 // do tronco; antes disso não salta para folhas laterais.
                 canopySupport = getY() + getBbHeight() >= activeTreeTopY + 0.95
@@ -1691,14 +1682,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 (this.isWalkingUnderLeaves() || leafClimbPhase == 1
                         || leafClimbPhase == 2 || autoClimbingTree)
         );
-// Só aponta para o tronco durante a escalada. Embaixo da copa,
-        // updateLeafCrawling controla a direção sem o tronco girar o macaco.
-        Vec3 logDirection = getAdjacentLogDirection();
-        if (logDirection != null && !isWalkingUnderLeaves()
-                && leafClimbPhase == 0) {
-            float yaw = (float)(Math.atan2(-logDirection.x, logDirection.z) * 180.0 / Math.PI);
-            this.setYRot(yaw);
-        }
+
         updateMonkeySound();
 
         if (eatingParticleTicks <= 0) {
@@ -1779,7 +1763,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
                     // run_pe é exclusivo da subida no tronco ou na parede lateral de folhas.
                     // Caminhar pendurado sob a copa mantém a pose invertida normal.
-                    if (isClimbingLeafWall() || this.onClimbable()) {
+                    if (leafClimbPhase == 1 || isClimbingLeafWall() || this.onClimbable()) {
                         return state.setAndContinue(RUN_PE);
                     }
 
