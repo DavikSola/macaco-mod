@@ -1343,7 +1343,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     outward = alternateWallDirection;
                     wall = findLeafWallAnchor(outward);
                     float newYaw = (float)(Math.atan2(-outward.x, outward.z)
-                            * 180.0 / Math.PI);
+                            * 180.0 / Math.PI) + 180.0F;
                     turnSmoothly(newYaw, 8.0F);
                 } else {
                     // Não continua tentando atravessar a parede bloqueada.
@@ -1354,7 +1354,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (wall != null) {
                 setClimbingLeafWall(true);
                 float backToWallYaw = (float)(Math.atan2(-outward.x, outward.z)
-                        * 180.0 / Math.PI);
+                        * 180.0 / Math.PI) + 180.0F;
                 turnSmoothly(backToWallYaw, 12.0F);
                 double sideOffset = 0.5 + getBbWidth() * 0.5 + 0.12;
                 double wallX = wall.getX() + 0.5 + outward.x * sideOffset;
