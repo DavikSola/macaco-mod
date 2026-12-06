@@ -1341,8 +1341,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 double dx = forward.x * step;
                 double dz = forward.z * step;
                 if (!hasClearance(dx, 0, dz) || !hasHeadClearance(dx, 0, dz)) {
-                    // Aguarda até 10 segundos; se o bloco for quebrado, a rota é reavaliada a cada tick.
-                    this.setDeltaMovement(Vec3.ZERO);
+                    // Sem espaço para sair da borda: devolve a gravidade imediatamente.
+                    dropAndRetryTree();
                     return;
                 }
                 setPos(getX() + dx, getY(), getZ() + dz);
@@ -1435,13 +1435,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         && hasHeadClearance(0, stepY, 0)) {
                     this.setPos(leafWallLockedX, nextY, leafWallLockedZ);
                 } else {
-                    // Aguarda uma rota livre; se ficar imóvel, o contador solta o macaco.
-                    this.setDeltaMovement(Vec3.ZERO);
+                    // A parede ou o espaço acima está bloqueado: não fica suspenso.
+                    dropAndRetryTree();
                     return;
                 }
             } else {
-                setClimbingLeafWall(false);
-                this.setDeltaMovement(Vec3.ZERO);
+                // Não encontrou uma parede de folhas válida para continuar a subida.
+                dropAndRetryTree();
                 return;
             }
             this.setDeltaMovement(Vec3.ZERO);
