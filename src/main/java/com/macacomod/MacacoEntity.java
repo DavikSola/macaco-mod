@@ -136,7 +136,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
     private static final int SLEEP_ANIMATION_TICKS = 36;
     // 48 ticks dão tempo para o macaco terminar de levantar sem acelerar a pose.
-    private static final int SLEEP_WAKE_ANIMATION_TICKS = 48;
+    private static final int SLEEP_WAKE_ANIMATION_TICKS = 36;
 
     public MacacoEntity(
             EntityType<? extends Animal> entityType,
