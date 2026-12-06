@@ -113,6 +113,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private double leafLandingY = 0;
     private double leafLandingZ = 0;
     private boolean hasLeafLandingTarget = false;
+    // Mantém a mesma coluna horizontal durante toda a subida lateral.
+    private boolean leafWallPositionLocked = false;
+    private double leafWallLockedX = 0;
+    private double leafWallLockedZ = 0;
 
     private static final int SLEEP_ANIMATION_TICKS = 36;
 
@@ -828,22 +832,32 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // Encontra o topo real da parede de folhas na borda. A escalada
     // continua até ultrapassar a última folha, em vez de parar após um bloco.
     private double getCanopyWallTopY(Vec3 outward) {
-        // Conta somente os blocos empilhados na coluna que o macaco está
-        // escalando. Não usa colunas vizinhas mais altas, que fariam o macaco
-        // subir além do necessário para alcançar o topo desta borda.
-        BlockPos anchor = findLeafWallAnchor(outward);
-        if (anchor == null) return getY() + 0.10;
+        if (outward.lengthSqr() < 0.001) return getY() + 0.10;
+        Vec3 dir = outward.normalize();
+        Vec3 side = new Vec3(-dir.z, 0, dir.x);
+        int highestWallY = Integer.MIN_VALUE;
 
-        int topY = anchor.getY();
-        for (int dy = 1; dy <= 12; dy++) {
-            BlockPos above = anchor.above(dy);
-            var state = level().getBlockState(above);
-            if (!state.is(BlockTags.LEAVES) && !state.is(BlockTags.LOGS)) break;
-            topY = above.getY();
+        // Mede toda a faixa da parede, não apenas a primeira folha encontrada
+        // na altura atual. Assim uma folha isolada na parte baixa não encerra
+        // a escalada antes de o macaco alcançar o topo real da copa.
+        for (double depth : new double[]{0.40, 0.60, 0.80}) {
+            for (double lateral : new double[]{-0.40, 0.0, 0.40}) {
+                for (int dy = -2; dy <= 20; dy++) {
+                    BlockPos candidate = BlockPos.containing(
+                            getX() - dir.x * depth + side.x * lateral,
+                            getY() + dy,
+                            getZ() - dir.z * depth + side.z * lateral);
+                    var state = level().getBlockState(candidate);
+                    if ((state.is(BlockTags.LEAVES) || state.is(BlockTags.LOGS))
+                            && isHighEnoughCanopyLeaf(candidate)) {
+                        highestWallY = Math.max(highestWallY, candidate.getY());
+                    }
+                }
+            }
         }
 
-        // Alcança exatamente o nível superior do último bloco contínuo.
-        return Math.max(getY() + 0.10, topY + 1.0);
+        if (highestWallY == Integer.MIN_VALUE) return getY() + 0.10;
+        return Math.max(getY() + 0.10, highestWallY + 1.02);
     }
 
     private BlockPos findLeafWallAnchor(Vec3 outward) {
@@ -1047,6 +1061,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
+                leafWallPositionLocked = false;
                 setWalkingUnderLeaves(true);
                 setNoGravity(true);
                 setLeafMoving(true);
@@ -1152,6 +1167,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
+                leafWallPositionLocked = false;
                 setWalkingUnderLeaves(true);
                 setNoGravity(true);
                 setLeafMoving(true);
@@ -1369,7 +1385,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     outward = alternateWallDirection;
                     wall = findLeafWallAnchor(outward);
                     float newYaw = (float)(Math.atan2(-outward.x, outward.z)
-                            * 180.0 / Math.PI) + 180.0F;
+                            * 180.0 / Math.PI) + 195.0F;
                     turnSmoothly(newYaw, 8.0F);
                 } else {
                     // Não continua tentando atravessar a parede bloqueada.
@@ -1381,31 +1397,32 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 setClimbingLeafWall(true);
                 // Durante a subida lateral, somente a orientação visual fica invertida.
                 float backToWallYaw = (float)(Math.atan2(-outward.x, outward.z)
-                        * 180.0 / Math.PI) + 180.0F;
+                        * 180.0 / Math.PI) + 195.0F;
                 turnSmoothly(backToWallYaw, 12.0F);
-                double sideOffset = 0.5 + getBbWidth() * 0.5 + 0.12;
-                double wallX = wall.getX() + 0.5 + outward.x * sideOffset;
-                double wallZ = wall.getZ() + 0.5 + outward.z * sideOffset;
-                double correctionX = wallX - this.getX();
-                double correctionZ = wallZ - this.getZ();
-                // Corrige somente a distância até a parede; a subida permanece vertical.
-                double correctionLength = Math.sqrt(correctionX * correctionX + correctionZ * correctionZ);
+                double sideOffset = 0.5 + getBbWidth() * 0.5 + 0.18;
+                if (!leafWallPositionLocked) {
+                    double wallX = wall.getX() + 0.5 + outward.x * sideOffset;
+                    double wallZ = wall.getZ() + 0.5 + outward.z * sideOffset;
+                    double correctionX = wallX - this.getX();
+                    double correctionZ = wallZ - this.getZ();
+                    double correctionLength = Math.sqrt(correctionX * correctionX + correctionZ * correctionZ);
 
-                // Primeiro encosta o corpo na lateral das folhas. Só começa
-                // a subir verticalmente quando a distância até a parede é mínima.
-                if (correctionLength > 0.045) {
-                    double alignStep = Math.min(getMovementStep(), correctionLength);
-                    double alignX = correctionX / correctionLength * alignStep;
-                    double alignZ = correctionZ / correctionLength * alignStep;
-                    if (hasClearance(alignX, 0, alignZ)
-                            && hasHeadClearance(alignX, 0, alignZ)) {
-                        this.setPos(this.getX() + alignX, this.getY(), this.getZ() + alignZ);
-                        this.setDeltaMovement(Vec3.ZERO);
-                        return;
-                    } else {
+                    // Ajusta a posição uma única vez. Depois trava X/Z para
+                    // subir em linha reta, sem balançar o corpo para os lados.
+                    if (correctionLength > 0.045) {
+                        double alignStep = Math.min(getMovementStep(), correctionLength);
+                        double alignX = correctionX / correctionLength * alignStep;
+                        double alignZ = correctionZ / correctionLength * alignStep;
+                        if (hasClearance(alignX, 0, alignZ)
+                                && hasHeadClearance(alignX, 0, alignZ)) {
+                            this.setPos(this.getX() + alignX, this.getY(), this.getZ() + alignZ);
+                        }
                         this.setDeltaMovement(Vec3.ZERO);
                         return;
                     }
+                    leafWallLockedX = this.getX();
+                    leafWallLockedZ = this.getZ();
+                    leafWallPositionLocked = true;
                 }
 
                 double nextY = Math.min(this.getY() + getMovementStep() * 1.5, leafClimbTargetY);
@@ -1413,7 +1430,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 if (stepY > 0
                         && hasClearClimbPath(0, 0, stepY)
                         && hasHeadClearance(0, stepY, 0)) {
-                    this.setPos(this.getX(), nextY, this.getZ());
+                    this.setPos(leafWallLockedX, nextY, leafWallLockedZ);
                 } else {
                     // Aguarda uma rota livre; se ficar imóvel, o contador solta o macaco.
                     this.setDeltaMovement(Vec3.ZERO);
