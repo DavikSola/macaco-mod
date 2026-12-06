@@ -816,19 +816,34 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // Encontra o topo real da parede de folhas na borda. A escalada
     // continua até ultrapassar a última folha, em vez de parar após um bloco.
     private double getCanopyWallTopY(Vec3 outward) {
-        // Define o topo usando apenas uma coluna de blocos conectados.
-        // Assim, uma copa distante ou separada por ar nunca vira alvo de subida.
+        // Mede a altura real da parede na borda, considerando colunas vizinhas
+        // da mesma parede. Cada coluna precisa ter blocos contínuos, sem espaços.
+        // Isso evita parar após subir apenas um bloco ou mirar outra copa separada.
         BlockPos anchor = findLeafWallAnchor(outward);
         if (anchor == null) return getY() + 1.0;
 
-        int topY = anchor.getY();
-        for (int dy = 1; dy <= 8; dy++) {
-            BlockPos above = anchor.above(dy);
-            var state = level().getBlockState(above);
-            if (!state.is(BlockTags.LEAVES) && !state.is(BlockTags.LOGS)) break;
-            topY = above.getY();
+        int highestTopY = anchor.getY();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                BlockPos base = anchor.offset(dx, 0, dz);
+                var baseState = level().getBlockState(base);
+                if (!baseState.is(BlockTags.LEAVES) && !baseState.is(BlockTags.LOGS)) {
+                    continue;
+                }
+
+                int columnTopY = base.getY();
+                for (int dy = 1; dy <= 12; dy++) {
+                    BlockPos above = base.above(dy);
+                    var state = level().getBlockState(above);
+                    if (!state.is(BlockTags.LEAVES) && !state.is(BlockTags.LOGS)) break;
+                    columnTopY = above.getY();
+                }
+                highestTopY = Math.max(highestTopY, columnTopY);
+            }
         }
-        return Math.max(getY() + 0.10, topY + 1.0);
+
+        // O alvo fica um pouco acima do último bloco da parede.
+        return Math.max(getY() + 0.10, highestTopY + 1.0);
     }
 
     private BlockPos findLeafWallAnchor(Vec3 outward) {
