@@ -1089,9 +1089,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafClimbStartX = getX();
                 leafClimbStartZ = getZ();
                 leafClimbStartY = getY();
-                // Começa a subir assim que toca a borda, sem avançar um bloco.
+                // Avança só um pequeno trecho ao alcançar a borda,
+                // para posicionar o corpo antes de iniciar a subida lateral.
                 leafClimbTargetY = getCanopyWallTopY(exit);
-                edgeForwardRemaining = 0.0;
+                edgeForwardRemaining = 0.20;
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
