@@ -90,7 +90,6 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private double leafClimbStartZ = 0;
     private boolean leavingCanopyEdge = false;
     private boolean autoClimbingTree = false;
-            setClimbingLeafWall(false);
     private int edgeExitAttempts = 0;
     // Evita alternar a pose por um único tick quando a detecção da copa falha.
     private int leafSupportGraceTicks = 0;
