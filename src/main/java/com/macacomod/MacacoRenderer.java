@@ -23,8 +23,8 @@ public class MacacoRenderer
     ) {
         super.extractRenderState(entity, state, partialTick);
         state.isUpsideDown = entity.isWalkingUnderLeaves();
-        // A escalada pela borda mantém o corpo em pé.
-        state.isAutoSpinAttack = false;
+        // Usa esta flag apenas para girar o modelo durante a subida lateral das folhas.
+        state.isAutoSpinAttack = entity.isClimbingCanopyWall();
     }
 
     @Override
@@ -36,6 +36,7 @@ public class MacacoRenderer
         LivingEntityRenderState state = renderPassInfo.renderState();
 
         boolean underLeaves = state.isUpsideDown;
+        boolean climbingCanopyWall = state.isAutoSpinAttack;
         state.isUpsideDown = false;
         state.isAutoSpinAttack = false;
 
@@ -44,6 +45,12 @@ public class MacacoRenderer
         } finally {
             state.isUpsideDown = underLeaves;
             state.isAutoSpinAttack = false;
+        }
+
+        // Gira 180 graus somente durante a animação de subida na lateral da copa.
+        // Ao alcançar o topo, a flag desliga e o macaco volta à orientação normal.
+        if (climbingCanopyWall) {
+            poseStack.rotateDegrees(Axis.YP, 180.0F);
         }
 
         // Só fica invertido quando anda por baixo da copa.
