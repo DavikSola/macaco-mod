@@ -816,34 +816,22 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // Encontra o topo real da parede de folhas na borda. A escalada
     // continua até ultrapassar a última folha, em vez de parar após um bloco.
     private double getCanopyWallTopY(Vec3 outward) {
-        // Mede a altura real da parede na borda, considerando colunas vizinhas
-        // da mesma parede. Cada coluna precisa ter blocos contínuos, sem espaços.
-        // Isso evita parar após subir apenas um bloco ou mirar outra copa separada.
+        // Conta somente os blocos empilhados na coluna que o macaco está
+        // escalando. Não usa colunas vizinhas mais altas, que fariam o macaco
+        // subir além do necessário para alcançar o topo desta borda.
         BlockPos anchor = findLeafWallAnchor(outward);
-        if (anchor == null) return getY() + 1.0;
+        if (anchor == null) return getY() + 0.10;
 
-        int highestTopY = anchor.getY();
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                BlockPos base = anchor.offset(dx, 0, dz);
-                var baseState = level().getBlockState(base);
-                if (!baseState.is(BlockTags.LEAVES) && !baseState.is(BlockTags.LOGS)) {
-                    continue;
-                }
-
-                int columnTopY = base.getY();
-                for (int dy = 1; dy <= 12; dy++) {
-                    BlockPos above = base.above(dy);
-                    var state = level().getBlockState(above);
-                    if (!state.is(BlockTags.LEAVES) && !state.is(BlockTags.LOGS)) break;
-                    columnTopY = above.getY();
-                }
-                highestTopY = Math.max(highestTopY, columnTopY);
-            }
+        int topY = anchor.getY();
+        for (int dy = 1; dy <= 12; dy++) {
+            BlockPos above = anchor.above(dy);
+            var state = level().getBlockState(above);
+            if (!state.is(BlockTags.LEAVES) && !state.is(BlockTags.LOGS)) break;
+            topY = above.getY();
         }
 
-        // O alvo fica um pouco acima do último bloco da parede.
-        return Math.max(getY() + 0.10, highestTopY + 1.0);
+        // Alcança exatamente o nível superior do último bloco contínuo.
+        return Math.max(getY() + 0.10, topY + 1.0);
     }
 
     private BlockPos findLeafWallAnchor(Vec3 outward) {
@@ -953,12 +941,14 @@ public class MacacoEntity extends Animal implements GeoEntity {
         // Primeiro tenta entrar para trás na mesma altura da copa.
         // Só procura uma folha mais alta se não existir pouso no nível atual:
         // assim a "escadinha" acontece apenas quando a copa realmente exige.
-        double[] distances = {0.80, 1.0, 1.20};
+        // O recuo é curto e discreto: apenas o suficiente para apoiar
+        // os pés no topo, sem dar um passo grande para trás.
+        double[] distances = {0.35, 0.50, 0.65};
         int[] heightOffsets = {0, 1, 2};
 
         for (int heightOffset : heightOffsets) {
             for (double distance : distances) {
-                for (double lateral : new double[]{0.0, -0.25, 0.25}) {
+                for (double lateral : new double[]{0.0, -0.12, 0.12}) {
                     double x = getX() + backward.x * distance + side.x * lateral;
                     double z = getZ() + backward.z * distance + side.z * lateral;
                     int baseY = BlockPos.containing(x, getY(), z).getY();
