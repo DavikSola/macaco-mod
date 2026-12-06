@@ -978,81 +978,81 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // Procura um bloco de folhas firme atrás da direção de subida.
     // Só aceita posições com espaço livre para o corpo inteiro.
     private boolean findTopLandingBehind() {
-        Vec3 forward = leafDirection.lengthSqr() > 0.001
+        // leafDirection aponta para fora da copa (parede escalada).
+        // Para alcançar o topo, o macaco precisa avançar para dentro,
+        // no sentido oposto à parede.
+        Vec3 outward = leafDirection.lengthSqr() > 0.001
                 ? leafDirection.normalize()
                 : new Vec3(-Math.sin(getYRot() * Math.PI / 180.0), 0,
                            Math.cos(getYRot() * Math.PI / 180.0));
-        Vec3 backward = forward.scale(-1.0);
-        Vec3 side = new Vec3(-backward.z, 0, backward.x);
+        Vec3 inward = outward.scale(-1.0);
+        Vec3 side = new Vec3(-inward.z, 0, inward.x);
+        int feetY = BlockPos.containing(getX(), getY(), getZ()).getY();
 
-        // Primeiro tenta entrar para trás na mesma altura da copa.
-        // Só procura uma folha mais alta se não existir pouso no nível atual:
-        // assim a "escadinha" acontece apenas quando a copa realmente exige.
-        // O recuo é curto e discreto: apenas o suficiente para apoiar
-        // os pés no topo, sem dar um passo grande para trás.
-        double[] distances = {0.35, 0.50, 0.70, 0.90, 1.10};
-        int[] heightOffsets = {0, 1, 2, 3};
+        double bestScore = Double.MAX_VALUE;
+        boolean found = false;
+        double bestX = 0, bestY = 0, bestZ = 0;
 
-        for (int heightOffset : heightOffsets) {
-            for (double distance : distances) {
-                for (double lateral : new double[]{0.0, -0.20, 0.20, -0.35, 0.35}) {
-                    double x = getX() + backward.x * distance + side.x * lateral;
-                    double z = getZ() + backward.z * distance + side.z * lateral;
-                    int baseY = BlockPos.containing(x, getY(), z).getY();
-                    BlockPos leaf = BlockPos.containing(x, baseY + heightOffset - 1, z);
+        // Procura a superfície superior da copa à frente do macaco,
+        // isto é, para dentro da árvore, em vários níveis da copa.
+        for (double distance : new double[]{0.30, 0.50, 0.70, 0.90, 1.10, 1.30, 1.50}) {
+            for (double lateral : new double[]{0.0, -0.20, 0.20, -0.40, 0.40}) {
+                double x = getX() + inward.x * distance + side.x * lateral;
+                double z = getZ() + inward.z * distance + side.z * lateral;
+                int blockX = BlockPos.containing(x, getY(), z).getX();
+                int blockZ = BlockPos.containing(x, getY(), z).getZ();
 
-                    var landingState = level().getBlockState(leaf);
-                    boolean leafSupport = landingState.is(BlockTags.LEAVES)
-                            && isPartOfCanopy(leaf);
-                    boolean woodSupport = landingState.is(BlockTags.LOGS)
-                            && !landingState.getCollisionShape(level(), leaf).isEmpty();
-                    // O topo também pode ser madeira: nesse caso o macaco
-                    // conclui a subida e passa a andar normalmente sobre ela.
-                    if (!leafSupport && !woodSupport) {
-                        continue;
-                    }
+                for (int dy = -1; dy <= 3; dy++) {
+                    BlockPos support = new BlockPos(blockX, feetY + dy - 1, blockZ);
+                    var state = level().getBlockState(support);
+                    boolean leafSupport = state.is(BlockTags.LEAVES)
+                            && isPartOfCanopy(support);
+                    boolean woodSupport = state.is(BlockTags.LOGS)
+                            && !state.getCollisionShape(level(), support).isEmpty();
+                    if (!leafSupport && !woodSupport) continue;
 
-                    double landingY = leaf.getY() + 1.0;
-                    // A subida pela borda nunca pode escolher um pouso abaixo
-                    // da altura atual: o macaco só sobe ou recua na mesma altura.
-                    if (landingY < getY() - 0.02) continue;
-                    double moveX = x - getX();
-                    double moveY = landingY - getY();
-                    double moveZ = z - getZ();
+                    double targetY = support.getY() + 1.0;
+                    double moveY = targetY - getY();
+                    if (moveY < -0.05 || moveY > 2.2) continue;
 
-                    if (Math.abs(moveY) > 2.2
-                            || !hasClearance(moveX, moveY, moveZ)
-                            || !hasClearance(moveX, moveY + 0.10, moveZ)) {
-                        continue;
-                    }
+                    // Primeiro precisa conseguir subir acima da borda.
+                    if (moveY > 0.04 && !hasClearance(0, moveY, 0)) continue;
 
-                    // Confere todo o trajeto em passos curtos para não atravessar
-                    // a lateral da copa nem subir diagonalmente através de blocos.
+                    // Depois verifica o caminho horizontal já na altura do topo.
+                    double moveX = (blockX + 0.5) - getX();
+                    double moveZ = (blockZ + 0.5) - getZ();
+                    double horizontalLength = Math.sqrt(moveX * moveX + moveZ * moveZ);
+                    int steps = Math.max(1, (int)Math.ceil(horizontalLength / 0.10));
                     boolean routeClear = true;
-                    double routeLength = Math.sqrt(moveX * moveX + moveY * moveY + moveZ * moveZ);
-                    int steps = Math.max(1, (int)Math.ceil(routeLength / 0.12));
                     for (int step = 1; step <= steps; step++) {
-                        double fraction = (double) step / steps;
-                        if (!hasClearance(moveX * fraction, moveY * fraction, moveZ * fraction)) {
+                        double fraction = (double)step / steps;
+                        if (!hasClearance(moveX * fraction, Math.max(0, moveY), moveZ * fraction)) {
                             routeClear = false;
                             break;
                         }
                     }
                     if (!routeClear) continue;
 
-                    leafLandingX = x;
-                    leafLandingY = landingY;
-                    leafLandingZ = z;
-                    hasLeafLandingTarget = true;
-                    return true;
+                    double score = horizontalLength + Math.abs(moveY) * 0.7
+                            + Math.abs(lateral) * 0.5;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        bestX = blockX + 0.5;
+                        bestY = targetY;
+                        bestZ = blockZ + 0.5;
+                        found = true;
+                    }
                 }
             }
         }
 
-        // Sem folha segura atrás, não encerra a subida no vazio.
-        // A fase lateral pode subir mais um pequeno trecho e procurar novamente.
-        hasLeafLandingTarget = false;
-        return false;
+        hasLeafLandingTarget = found;
+        if (found) {
+            leafLandingX = bestX;
+            leafLandingY = bestY;
+            leafLandingZ = bestZ;
+        }
+        return found;
     }
 
     // Ao chegar ao topo, o macaco está olhando para o tronco.
@@ -1482,58 +1482,60 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         if (leafClimbPhase == 2) {
             setClimbingLeafWall(false);
-            // Ao alcançar o topo, remove os 180 graus da subida lateral.
+            // Ao alcançar a superfície superior, volta à orientação normal.
             float topYaw = (float)(Math.atan2(-leafDirection.x, leafDirection.z)
                     * 180.0 / Math.PI);
             turnSmoothly(topYaw, 12.0F);
-            // Recuo controlado até o ponto seguro localizado atrás da borda.
-            if (!hasLeafLandingTarget) {
-                hasLeafLandingTarget = findTopLandingBehind();
-            }
 
-            if (!hasLeafLandingTarget) {
-                // Não existe caminho nem apoio seguro no topo: abandona a copa
-                // e cai para procurar outra árvore.
+            if (!hasLeafLandingTarget && !findTopLandingBehind()) {
                 dropAndRetryTree();
                 return;
             }
 
-            if (hasLeafLandingTarget) {
-                double dx = leafLandingX - getX();
-                double dy = leafLandingY - getY();
-                double dz = leafLandingZ - getZ();
-                double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            double dx = leafLandingX - getX();
+            double dz = leafLandingZ - getZ();
+            double dy = leafLandingY - getY();
 
-                if (distance <= 0.10) {
-                    // Já chegou ao ponto atrás; encerra sem reposicionar a entidade.
+            // Primeiro sobe até a altura da superfície. Só depois avança
+            // horizontalmente para dentro da copa, evitando cortar a parede.
+            if (dy > 0.04) {
+                double stepY = Math.min(getMovementStep() * 1.5, dy);
+                if (hasClearance(0, stepY, 0)
+                        && hasHeadClearance(0, stepY, 0)) {
+                    this.setPos(getX(), getY() + stepY, getZ());
+                } else {
+                    dropAndRetryTree();
+                    return;
+                }
+            } else {
+                double horizontalDistance = Math.sqrt(dx * dx + dz * dz);
+                if (horizontalDistance <= 0.10) {
+                    // Pousou no topo: encerra a escalada e volta a andar normalmente.
                     leafClimbPhase = 0;
                     hasLeafLandingTarget = false;
+                    leafWallPositionLocked = false;
                     leafDirectionTimer = 0;
+                    setClimbingLeafWall(false);
                     this.setWalkingUnderLeaves(false);
                     this.setNoGravity(false);
                     setLeafMoving(false);
                     leafDirection = Vec3.ZERO;
                 } else {
-                    double step = Math.min(getMovementStep(), distance);
-                    double mx = dx / distance * step;
-                    double my = Math.max(0.0, dy / distance * step);
-                    double mz = dz / distance * step;
-                    // Só avança se o próximo ponto continuar sobre uma folha
-                    // ou madeira real. Espaço livre não significa apoio: isso
-                    // impede que atravesse a borda e fique flutuando no vazio.
+                    double step = Math.min(getMovementStep() * 1.5, horizontalDistance);
+                    double mx = dx / horizontalDistance * step;
+                    double mz = dz / horizontalDistance * step;
                     double nextX = getX() + mx;
                     double nextZ = getZ() + mz;
-                    boolean hasRealSupport = hasLandingSupportAt(
-                            nextX, nextZ, leafLandingY);
 
-                    // Nunca desce nem avança para uma posição sem apoio.
-                    if (hasRealSupport && hasClearance(mx, my, mz)) {
-                        this.setPos(nextX, getY() + my, nextZ);
+                    // Confirma apoio real sob o próximo ponto antes de avançar.
+                    if (hasLandingSupportAt(nextX, nextZ, leafLandingY)
+                            && hasClearance(mx, 0, mz)
+                            && hasHeadClearance(mx, 0, mz)) {
+                        this.setPos(nextX, getY(), nextZ);
                         float yaw = (float)(Math.atan2(-dx, dz) * 180.0 / Math.PI);
                         turnSmoothly(yaw, 8.0F);
                     } else {
-                        // O próximo passo não tem apoio ou está bloqueado:
-                        // cai imediatamente em vez de ficar parado na borda.
+                        // Sem caminho ou apoio à frente, solta a copa e cai.
                         dropAndRetryTree();
                         return;
                     }
