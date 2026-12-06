@@ -339,12 +339,20 @@ public class MacacoEntity extends Animal implements GeoEntity {
         // estar no próximo Y inteiro, não no mesmo bloco da cabeça.
         double headY = getY() + getBbHeight();
         int firstLeafY = (int)Math.floor(headY);
+        // Área de detecção mais larga que o centro do macaco:
+        // considera folhas próximas mesmo quando a entidade está na beirada.
         double[][] offsets = {
             {0, 0},
-            {0.12, 0}, {-0.12, 0},
-            {0, 0.12}, {0, -0.12},
-            {0.10, 0.10}, {0.10, -0.10},
-            {-0.10, 0.10}, {-0.10, -0.10}
+            {0.18, 0}, {-0.18, 0},
+            {0, 0.18}, {0, -0.18},
+            {0.30, 0}, {-0.30, 0},
+            {0, 0.30}, {0, -0.30},
+            {0.22, 0.22}, {0.22, -0.22},
+            {-0.22, 0.22}, {-0.22, -0.22},
+            {0.30, 0.16}, {0.30, -0.16},
+            {-0.30, 0.16}, {-0.30, -0.16},
+            {0.16, 0.30}, {-0.16, 0.30},
+            {0.16, -0.30}, {-0.16, -0.30}
         };
 
         // Verifica o bloco imediatamente acima e também o nível atual,
