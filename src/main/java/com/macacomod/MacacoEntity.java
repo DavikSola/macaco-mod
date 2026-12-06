@@ -818,14 +818,17 @@ public class MacacoEntity extends Animal implements GeoEntity {
         int baseY = Math.min(support.getY(), front.getY());
         int highestSolidY = baseY - 1;
 
-        // Reexamina a coluna a cada entrada na borda. Se blocos forem colocados
-        // ou removidos, a altura necessária é recalculada antes de subir.
-        for (int dy = -1; dy <= 6; dy++) {
+        // Conta somente blocos empilhados continuamente a partir da borda.
+        // Antes, a busca ignorava espaços vazios e encontrava folhas no teto
+        // da copa, fazendo o macaco tentar subir enquanto ainda estava por baixo.
+        // Ao encontrar o primeiro espaço vazio, encerra a medição da parede.
+        for (int dy = 0; dy <= 6; dy++) {
             BlockPos check = new BlockPos(front.getX(), baseY + dy, front.getZ());
-            if (!level().getBlockState(check)
+            if (level().getBlockState(check)
                     .getCollisionShape(level(), check).isEmpty()) {
-                highestSolidY = Math.max(highestSolidY, check.getY());
+                break;
             }
+            highestSolidY = Math.max(highestSolidY, check.getY());
         }
 
         return Math.max(getY() + 1.0, highestSolidY + 1.04);
