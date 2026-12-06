@@ -56,6 +56,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private static final RawAnimation RUN =
             RawAnimation.begin().thenLoop("animation.macaco.run");
 
+    private static final RawAnimation RUN_PE =
+            RawAnimation.begin().thenLoop("animation.macaco.run_pe");
+
     private static final RawAnimation JUMP =
             RawAnimation.begin().thenPlay("animation.macaco.jump");
 
@@ -1760,8 +1763,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         return state.setAndContinue(EATING);
                     }
 
-                    // Usa RUN durante a escalada e o recuo para o topo, evitando a pose parada/flutuante.
-                    if (leafClimbPhase == 1 || leafClimbPhase == 2) {
+                    // Modelo e animação próprios para escalar madeira e a lateral da copa.
+                    if (isClimbingLeafWall() || this.onClimbable() || leafClimbPhase == 1) {
+                        return state.setAndContinue(RUN_PE);
+                    }
+
+                    // Na parte superior da copa, mantém a corrida normal.
+                    if (leafClimbPhase == 2) {
                         return state.setAndContinue(RUN);
                     }
 
