@@ -342,8 +342,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
             for (double[] offset : offsets) {
                 BlockPos pos = BlockPos.containing(
                         x + offset[0], leafY, z + offset[1]);
-                if (level().getBlockState(pos).is(BlockTags.LEAVES)
-                        && isPartOfCanopy(pos)) {
+                var state = level().getBlockState(pos);
+                if (state.is(BlockTags.LEAVES) && isPartOfCanopy(pos)) {
+                    return pos;
+                }
+                // Troncos/madeiras no meio da copa também funcionam como
+                // apoio contínuo. Só aceita madeira realmente cercada por folhas.
+                if (state.is(BlockTags.LOGS) && isWoodConnectedToCanopy(pos)) {
                     return pos;
                 }
             }
@@ -377,6 +382,24 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         BlockPos support = findLeafDirectlyAbove(getX(), getZ());
         return support != null && isHighEnoughCanopyLeaf(support) ? support : null;
+    }
+
+    // Madeira dentro da copa é tratada como parte do caminho, desde que
+    // esteja conectada às folhas ao redor; troncos isolados não viram apoio.
+    private boolean isWoodConnectedToCanopy(BlockPos wood) {
+        if (!level().getBlockState(wood).is(BlockTags.LOGS)) return false;
+        int nearbyLeaves = 0;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (dx == 0 && dy == 0 && dz == 0) continue;
+                    if (level().getBlockState(wood.offset(dx, dy, dz)).is(BlockTags.LEAVES)) {
+                        nearbyLeaves++;
+                    }
+                }
+            }
+        }
+        return nearbyLeaves >= 2;
     }
 
     // Uma folha só conta como copa se houver continuidade ao redor dela.
@@ -509,8 +532,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
             BlockPos neighbor = null;
             for (int dy = -1; dy <= 1; dy++) {
                 BlockPos probe = support.offset(d[0], dy, d[1]);
-                if (level().getBlockState(probe).is(BlockTags.LEAVES)
-                        && isPartOfCanopy(probe)) {
+                var neighborState = level().getBlockState(probe);
+                if ((neighborState.is(BlockTags.LEAVES) && isPartOfCanopy(probe))
+                        || (neighborState.is(BlockTags.LOGS)
+                                && isWoodConnectedToCanopy(probe))) {
                     neighbor = probe;
                     break;
                 }
@@ -1532,7 +1557,22 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 // Se houver qualquer bloco que não seja folha na área da cabeça,
                 // abandona imediatamente a copa: não tenta atravessar nem contornar por dentro.
                 if (!hasHeadClearance(movement.x, 0, movement.z)) {
-                    dropAndRetryTree();
+                    // Madeira na lateral da rota não encerra a caminhada:
+                    // recalcula uma direção livre e contorna o tronco pela copa.
+                    BlockPos currentSupport = getLeafSupportAbove();
+                    Vec3 alternate = currentSupport == null
+                            ? Vec3.ZERO : findAdjacentLeafDirection(currentSupport);
+                    if (alternate.lengthSqr() > 0.001
+                            && alternate.dot(leafDirection.normalize()) < 0.995) {
+                        leafDirection = alternate;
+                        leafDirectionTimer = 12;
+                        setLeafMoving(true);
+                        this.setDeltaMovement(Vec3.ZERO);
+                        return;
+                    }
+                    setLeafMoving(false);
+                    leafDirectionTimer = 0;
+                    this.setDeltaMovement(Vec3.ZERO);
                     return;
                 }
 
