@@ -978,27 +978,28 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // Procura um bloco de folhas firme atrás da direção de subida.
     // Só aceita posições com espaço livre para o corpo inteiro.
     private boolean findTopLandingBehind() {
-        // leafDirection aponta para fora da copa (parede escalada).
-        // Para alcançar o topo, o macaco precisa avançar para dentro,
-        // no sentido oposto à parede.
+        // leafDirection aponta para fora da lateral da copa.
+        // Quando a parede de folhas termina, o macaco avança para DENTRO
+        // da copa, na direção oposta, até encontrar a superfície superior.
         Vec3 outward = leafDirection.lengthSqr() > 0.001
                 ? leafDirection.normalize()
                 : new Vec3(-Math.sin(getYRot() * Math.PI / 180.0), 0,
                            Math.cos(getYRot() * Math.PI / 180.0));
-        Vec3 inward = outward.scale(-1.0);
-        Vec3 side = new Vec3(-inward.z, 0, inward.x);
+        Vec3 forward = outward.scale(-1.0);
+        Vec3 side = new Vec3(-forward.z, 0, forward.x);
         int feetY = BlockPos.containing(getX(), getY(), getZ()).getY();
 
         double bestScore = Double.MAX_VALUE;
         boolean found = false;
         double bestX = 0, bestY = 0, bestZ = 0;
 
-        // Procura a superfície superior da copa à frente do macaco,
-        // isto é, para dentro da árvore, em vários níveis da copa.
-        for (double distance : new double[]{0.30, 0.50, 0.70, 0.90, 1.10, 1.30, 1.50}) {
+        // Procura apoio progressivamente MAIS À FRENTE, para dentro da copa.
+        // Não exige que o caminho inteiro esteja livre nesta busca: a fase 2
+        // avança passo a passo e verifica colisão e apoio antes de cada passo.
+        for (double distance : new double[]{0.35, 0.55, 0.75, 0.95, 1.15, 1.35, 1.60, 1.85, 2.10}) {
             for (double lateral : new double[]{0.0, -0.20, 0.20, -0.40, 0.40}) {
-                double x = getX() + inward.x * distance + side.x * lateral;
-                double z = getZ() + inward.z * distance + side.z * lateral;
+                double x = getX() + forward.x * distance + side.x * lateral;
+                double z = getZ() + forward.z * distance + side.z * lateral;
                 int blockX = BlockPos.containing(x, getY(), z).getX();
                 int blockZ = BlockPos.containing(x, getY(), z).getZ();
 
@@ -1015,31 +1016,21 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     double moveY = targetY - getY();
                     if (moveY < -0.05 || moveY > 2.2) continue;
 
-                    // Primeiro precisa conseguir subir acima da borda.
-                    if (moveY > 0.04 && !hasClearance(0, moveY, 0)) continue;
+                    // O pouso precisa ter espaço para o corpo na altura final.
+                    if (!hasClearance(0, Math.max(0, moveY), 0)
+                            || !hasHeadClearance(0, Math.max(0, moveY), 0)) continue;
 
-                    // Depois verifica o caminho horizontal já na altura do topo.
-                    double moveX = (blockX + 0.5) - getX();
-                    double moveZ = (blockZ + 0.5) - getZ();
-                    double horizontalLength = Math.sqrt(moveX * moveX + moveZ * moveZ);
-                    int steps = Math.max(1, (int)Math.ceil(horizontalLength / 0.10));
-                    boolean routeClear = true;
-                    for (int step = 1; step <= steps; step++) {
-                        double fraction = (double)step / steps;
-                        if (!hasClearance(moveX * fraction, Math.max(0, moveY), moveZ * fraction)) {
-                            routeClear = false;
-                            break;
-                        }
-                    }
-                    if (!routeClear) continue;
-
-                    double score = horizontalLength + Math.abs(moveY) * 0.7
+                    double targetX = blockX + 0.5;
+                    double targetZ = blockZ + 0.5;
+                    double horizontal = Math.sqrt(
+                            Math.pow(targetX - getX(), 2) + Math.pow(targetZ - getZ(), 2));
+                    double score = horizontal + Math.abs(moveY) * 0.7
                             + Math.abs(lateral) * 0.5;
                     if (score < bestScore) {
                         bestScore = score;
-                        bestX = blockX + 0.5;
+                        bestX = targetX;
                         bestY = targetY;
-                        bestZ = blockZ + 0.5;
+                        bestZ = targetZ;
                         found = true;
                     }
                 }
