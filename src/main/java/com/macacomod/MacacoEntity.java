@@ -85,6 +85,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private int sleepAnimationTicks = 0;
     private int sleepStartDelay = -1;
     private int wakeDelay = -1;
+    // Impede que volte a deitar depois de acordar antes do amanhecer.
+    private boolean sleepFinishedThisNight = false;
     private int soundTimer = 200;
     private int leafDirectionTimer = 0;
     private Vec3 leafDirection = Vec3.ZERO;
@@ -196,12 +198,15 @@ public class MacacoEntity extends Animal implements GeoEntity {
             sleepPhase = this.entityData.get(SLEEP_PHASE_SYNC);
         } else {
             boolean night = isNightTime();
+            if (!night) {
+                sleepFinishedThisNight = false;
+            }
             boolean safeToSleep = hasSolidSupportBelow()
                     && !isWalkingUnderLeaves() && leafClimbPhase == 0
                     && !onClimbable();
 
             // Cada macaco recebe seu próprio atraso antes de começar a dormir.
-            if (sleepPhase == 0 && night && safeToSleep) {
+            if (sleepPhase == 0 && night && safeToSleep && !sleepFinishedThisNight) {
                 if (sleepStartDelay < 0) {
                     sleepStartDelay = this.random.nextInt(201);
                 }
@@ -251,6 +256,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 int transitionDuration = sleepPhase == 3
                         ? SLEEP_WAKE_ANIMATION_TICKS : SLEEP_ANIMATION_TICKS;
                 if (sleepAnimationTicks >= transitionDuration) {
+                    if (sleepPhase == 3 && night) {
+                        // Já acordou nesta noite: só poderá dormir novamente na próxima.
+                        sleepFinishedThisNight = true;
+                    }
                     setSleepPhase(sleepPhase == 1 ? 2 : 0);
                     sleepAnimationTicks = 0;
                 }
