@@ -1258,8 +1258,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
     @Override
     public boolean onClimbable() {
-        return this.isWalkingUnderLeaves()
-                || this.autoClimbingTree
+        // A pose invertida sob a copa não é escalada: run_pe só entra
+        // quando o macaco está realmente subindo em madeira.
+        return this.autoClimbingTree
                 || (this.horizontalCollision && getAdjacentLogDirection() != null);
     }
     @Override
@@ -1763,8 +1764,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         return state.setAndContinue(EATING);
                     }
 
-                    // Modelo e animação próprios para escalar madeira e a lateral da copa.
-                    if (isClimbingLeafWall() || this.onClimbable() || leafClimbPhase == 1) {
+                    // run_pe é exclusivo da subida no tronco ou na parede lateral de folhas.
+                    // Caminhar pendurado sob a copa mantém a pose invertida normal.
+                    if (isClimbingLeafWall() || this.onClimbable()) {
                         return state.setAndContinue(RUN_PE);
                     }
 
