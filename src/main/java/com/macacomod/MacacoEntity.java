@@ -867,6 +867,19 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return Math.max(getY() + 0.10, highestWallY + 1.02);
     }
 
+    // A subida pela lateral da copa só começa quando há pelo menos
+    // dois blocos de folhas empilhados. Uma folha isolada não é uma parede.
+    private boolean hasTwoVerticalLeafBlocks(BlockPos candidate) {
+        for (int baseOffset = -1; baseOffset <= 1; baseOffset++) {
+            BlockPos base = candidate.offset(0, baseOffset, 0);
+            if (level().getBlockState(base).is(BlockTags.LEAVES)
+                    && level().getBlockState(base.above()).is(BlockTags.LEAVES)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private BlockPos findLeafWallAnchor(Vec3 outward) {
         if (outward.lengthSqr() < 0.001) return null;
         Vec3 dir = outward.normalize();
@@ -885,9 +898,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
                             getZ() - dir.z * depth + side.z * lateral
                     );
                     var state = level().getBlockState(candidate);
-                    boolean climbBlock = state.is(BlockTags.LEAVES)
-                            || state.is(BlockTags.LOGS);
-                    if (!climbBlock || !isHighEnoughCanopyLeaf(candidate)) {
+                    boolean leafWall = state.is(BlockTags.LEAVES);
+                    boolean logWall = state.is(BlockTags.LOGS);
+                    if ((!leafWall && !logWall)
+                            || !isHighEnoughCanopyLeaf(candidate)
+                            || (leafWall && !hasTwoVerticalLeafBlocks(candidate))) {
                         continue;
                     }
                     // Na borda, até uma única folha pode iniciar a subida.
@@ -1417,16 +1432,32 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 // Se esta lateral não permite subir, tenta outra face da copa.
                 searchAlternateCanopyEdge = true;
                 Vec3 alternateWallDirection = findDynamicLeafWallDirection();
-                if (alternateWallDirection.lengthSqr() > 0.001) {
-                    leafDirection = alternateWallDirection;
-                    outward = alternateWallDirection;
+                boolean genuinelyDifferentFace = alternateWallDirection.lengthSqr() > 0.001
+                        && Math.abs(outward.dot(alternateWallDirection.normalize())) < 0.90;
+                if (genuinelyDifferentFace) {
+                    // Só troca de face quando encontrou uma direção realmente diferente.
+                    // Isso impede o macaco de girar repetidamente tentando a mesma parede.
+                    leafDirection = alternateWallDirection.normalize();
+                    outward = leafDirection;
                     wall = findLeafWallAnchor(outward);
-                    float newYaw = (float)(Math.atan2(-outward.x, outward.z)
-                            * 180.0 / Math.PI) + 205.0F;
-                    turnSmoothly(newYaw, 8.0F);
+                    leafWallPositionLocked = false;
+                    if (wall != null) {
+                        float newYaw = (float)(Math.atan2(-outward.x, outward.z)
+                                * 180.0 / Math.PI) + 205.0F;
+                        turnSmoothly(newYaw, 8.0F);
+                    }
                 } else {
-                    // Não continua tentando atravessar a parede bloqueada.
-                    wall = null;
+                    // Sem outra face válida, avança para o topo se houver apoio;
+                    // caso contrário encerra a tentativa em vez de ficar girando.
+                    setClimbingLeafWall(false);
+                    if (findTopLandingBehind()) {
+                        leafClimbPhase = 2;
+                        setLeafMoving(true);
+                        this.setDeltaMovement(Vec3.ZERO);
+                    } else {
+                        dropAndRetryTree();
+                    }
+                    return;
                 }
             }
 
