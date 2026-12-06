@@ -133,6 +133,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private double leafWallLockedZ = 0;
 
     private static final int SLEEP_ANIMATION_TICKS = 36;
+    // 48 ticks dão tempo para o macaco terminar de levantar sem acelerar a pose.
+    private static final int SLEEP_WAKE_ANIMATION_TICKS = 48;
 
     public MacacoEntity(
             EntityType<? extends Animal> entityType,
@@ -245,7 +247,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
             if (sleepPhase == 1 || sleepPhase == 3) {
                 sleepAnimationTicks++;
-                if (sleepAnimationTicks >= SLEEP_ANIMATION_TICKS) {
+                // A animação de levantar (sleep_end) é mais lenta que a de deitar.
+                int transitionDuration = sleepPhase == 3
+                        ? SLEEP_WAKE_ANIMATION_TICKS : SLEEP_ANIMATION_TICKS;
+                if (sleepAnimationTicks >= transitionDuration) {
                     setSleepPhase(sleepPhase == 1 ? 2 : 0);
                     sleepAnimationTicks = 0;
                 }
