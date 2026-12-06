@@ -115,6 +115,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private boolean hasLeafLandingTarget = false;
     // Mantém a mesma coluna horizontal durante toda a subida lateral.
     private boolean leafWallPositionLocked = false;
+    private int leafClimbTopRetries = 0;
     private double leafWallLockedX = 0;
     private double leafWallLockedZ = 0;
 
@@ -969,12 +970,12 @@ public class MacacoEntity extends Animal implements GeoEntity {
         // assim a "escadinha" acontece apenas quando a copa realmente exige.
         // O recuo é curto e discreto: apenas o suficiente para apoiar
         // os pés no topo, sem dar um passo grande para trás.
-        double[] distances = {0.35, 0.50, 0.65};
-        int[] heightOffsets = {0, 1, 2};
+        double[] distances = {0.35, 0.50, 0.70, 0.90, 1.10};
+        int[] heightOffsets = {0, 1, 2, 3};
 
         for (int heightOffset : heightOffsets) {
             for (double distance : distances) {
-                for (double lateral : new double[]{0.0, -0.12, 0.12}) {
+                for (double lateral : new double[]{0.0, -0.20, 0.20, -0.35, 0.35}) {
                     double x = getX() + backward.x * distance + side.x * lateral;
                     double z = getZ() + backward.z * distance + side.z * lateral;
                     int baseY = BlockPos.containing(x, getY(), z).getY();
@@ -1061,6 +1062,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leavingCanopyEdge = true;
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
+                leafClimbTopRetries = 0;
                 leafWallPositionLocked = false;
                 setWalkingUnderLeaves(true);
                 setNoGravity(true);
@@ -1082,15 +1084,21 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 // e repete a verificação em vez de parar na borda.
                 if (findTopLandingBehind()) {
                     leafClimbPhase = 2;
+                    leafClimbTopRetries = 0;
                     leavingCanopyEdge = false;
                     setClimbingLeafWall(false);
                     this.setWalkingUnderLeaves(false);
                     this.setNoGravity(true);
                     setLeafMoving(true);
                     leafDirectionTimer = 0;
+                } else if (leafClimbTopRetries < 3) {
+                    // A borda pode ter uma copa mais alta ou um pequeno vão.
+                    // Sobe mais 0,35 bloco e procura novamente antes de desistir.
+                    leafClimbTopRetries++;
+                    leafClimbTargetY = getY() + 0.35;
+                    setLeafMoving(true);
                 } else {
-                    // Sem uma folha alcançável no topo, não continua subindo
-                    // sem destino: abandona a borda e procura outra árvore.
+                    // Só abandona depois de procurar em alturas e distâncias maiores.
                     dropAndRetryTree();
                     return;
                 }
