@@ -955,6 +955,26 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return best;
     }
 
+    // Confere o apoio sob os pés durante a entrada no topo.
+    // A amostragem lateral evita que a transição pare por pequenas diferenças
+    // entre o centro da entidade e o centro do bloco de folhas.
+    private boolean hasLandingSupportAt(double x, double z, double landingY) {
+        int supportY = BlockPos.containing(x, landingY - 0.06, z).getY();
+        for (double ox : new double[]{0.0, -0.22, 0.22}) {
+            for (double oz : new double[]{0.0, -0.22, 0.22}) {
+                BlockPos support = new BlockPos(
+                        BlockPos.containing(x + ox, landingY - 0.06, z + oz).getX(),
+                        supportY,
+                        BlockPos.containing(x + ox, landingY - 0.06, z + oz).getZ());
+                var state = level().getBlockState(support);
+                if (state.is(BlockTags.LEAVES) && isPartOfCanopy(support)) return true;
+                if (state.is(BlockTags.LOGS)
+                        && !state.getCollisionShape(level(), support).isEmpty()) return true;
+            }
+        }
+        return false;
+    }
+
     // Procura um bloco de folhas firme atrás da direção de subida.
     // Só aceita posições com espaço livre para o corpo inteiro.
     private boolean findTopLandingBehind() {
@@ -1507,14 +1527,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     // impede que atravesse a borda e fique flutuando no vazio.
                     double nextX = getX() + mx;
                     double nextZ = getZ() + mz;
-                    BlockPos nextSupport = BlockPos.containing(
-                            nextX, leafLandingY - 0.06, nextZ);
-                    var nextSupportState = level().getBlockState(nextSupport);
-                    boolean hasRealSupport =
-                            (nextSupportState.is(BlockTags.LEAVES)
-                                    && isPartOfCanopy(nextSupport))
-                            || (nextSupportState.is(BlockTags.LOGS)
-                                    && !nextSupportState.getCollisionShape(level(), nextSupport).isEmpty());
+                    boolean hasRealSupport = hasLandingSupportAt(
+                            nextX, nextZ, leafLandingY);
 
                     // Nunca desce nem avança para uma posição sem apoio.
                     if (hasRealSupport && hasClearance(mx, my, mz)) {
