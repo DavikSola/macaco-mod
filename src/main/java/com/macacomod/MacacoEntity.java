@@ -83,6 +83,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // 1 = subindo pela borda das folhas
     // 2 = andando sobre a parte superior
     private int leafClimbPhase = 0;
+    private int leafClimbStuckTicks = 0;
+    private double leafClimbLastX = Double.NaN;
+    private double leafClimbLastY = Double.NaN;
+    private double leafClimbLastZ = Double.NaN;
     private double leafClimbTargetY = 0;
     // Distância horizontal obrigatória antes de iniciar a subida pela borda.
     private double edgeForwardRemaining = 0;
@@ -730,6 +734,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // depois a IA pode procurar outra árvore ou outro lado da mesma copa.
     private void dropAndRetryTree() {
         leafClimbPhase = 0;
+        leafClimbStuckTicks = 0;
+        leafClimbLastX = Double.NaN;
+        leafClimbLastY = Double.NaN;
+        leafClimbLastZ = Double.NaN;
         edgeForwardRemaining = 0;
         hasLeafLandingTarget = false;
         autoClimbingTree = false;
@@ -1282,22 +1290,40 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         if (leafClimbPhase == 1) {
+            // Só abandona a tentativa depois de ficar realmente sem avançar.
+            if (Double.isNaN(leafClimbLastX)) {
+                leafClimbLastX = getX();
+                leafClimbLastY = getY();
+                leafClimbLastZ = getZ();
+            } else {
+                double moved = Math.sqrt(Math.pow(getX() - leafClimbLastX, 2)
+                        + Math.pow(getY() - leafClimbLastY, 2)
+                        + Math.pow(getZ() - leafClimbLastZ, 2));
+                if (moved > 0.012) leafClimbStuckTicks = 0;
+                else leafClimbStuckTicks++;
+                leafClimbLastX = getX();
+                leafClimbLastY = getY();
+                leafClimbLastZ = getZ();
+                if (leafClimbStuckTicks >= 40) {
+                    dropAndRetryTree();
+                    return;
+                }
+            }
             // Primeiro avança um bloco inteiro para fora da borda. Só depois
             // procura a parede e calcula quantos blocos precisa subir.
             if (edgeForwardRemaining > 0.001) {
                 Vec3 forward = leafDirection.lengthSqr() > 0.001
                         ? leafDirection.normalize() : Vec3.ZERO;
                 if (forward.lengthSqr() < 0.001) {
-                    dropAndRetryTree();
+                    this.setDeltaMovement(Vec3.ZERO);
                     return;
                 }
                 double step = Math.min(getMovementStep(), edgeForwardRemaining);
                 double dx = forward.x * step;
                 double dz = forward.z * step;
                 if (!hasClearance(dx, 0, dz) || !hasHeadClearance(dx, 0, dz)) {
-                    // Um bloco na frente da cabeça impede a passagem: solta e
-                    // rejeita esta árvore em vez de atravessar ou ficar preso.
-                    dropAndRetryTree();
+                    // Aguarda a tentativa; só cai se permanecer parado por 40 ticks.
+                    this.setDeltaMovement(Vec3.ZERO);
                     return;
                 }
                 setPos(getX() + dx, getY(), getZ() + dz);
@@ -1343,7 +1369,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     outward = alternateWallDirection;
                     wall = findLeafWallAnchor(outward);
                     float newYaw = (float)(Math.atan2(-outward.x, outward.z)
-                            * 180.0 / Math.PI) + 180.0F;
+                            * 180.0 / Math.PI);
                     turnSmoothly(newYaw, 8.0F);
                 } else {
                     // Não continua tentando atravessar a parede bloqueada.
@@ -1354,7 +1380,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (wall != null) {
                 setClimbingLeafWall(true);
                 float backToWallYaw = (float)(Math.atan2(-outward.x, outward.z)
-                        * 180.0 / Math.PI) + 180.0F;
+                        * 180.0 / Math.PI);
                 turnSmoothly(backToWallYaw, 12.0F);
                 double sideOffset = 0.5 + getBbWidth() * 0.5 + 0.12;
                 double wallX = wall.getX() + 0.5 + outward.x * sideOffset;
@@ -1376,7 +1402,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         this.setDeltaMovement(Vec3.ZERO);
                         return;
                     } else {
-                        dropAndRetryTree();
+                        this.setDeltaMovement(Vec3.ZERO);
                         return;
                     }
                 }
@@ -1388,14 +1414,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         && hasHeadClearance(0, stepY, 0)) {
                     this.setPos(this.getX(), nextY, this.getZ());
                 } else {
-                    // A parede está bloqueada: não tenta atravessar as folhas.
-                    dropAndRetryTree();
+                    // Aguarda uma rota livre; se ficar imóvel, o contador solta o macaco.
+                    this.setDeltaMovement(Vec3.ZERO);
                     return;
                 }
             } else {
                 setClimbingLeafWall(false);
-                // Sem parede escalável ao tocar a borda, solta e cai.
-                dropAndRetryTree();
+                this.setDeltaMovement(Vec3.ZERO);
                 return;
             }
             this.setDeltaMovement(Vec3.ZERO);
@@ -1806,6 +1831,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
     public boolean isClimbingLeafWall() {
         return this.entityData.get(ESCALANDO_LATERAL);
+    }
+
+    public boolean isClimbingCanopyWall() {
+        return leafClimbPhase == 1 && isClimbingLeafWall();
     }
 
     private void setClimbingLeafWall(boolean value) {
