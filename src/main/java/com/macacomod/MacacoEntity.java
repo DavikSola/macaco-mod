@@ -816,30 +816,19 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // Encontra o topo real da parede de folhas na borda. A escalada
     // continua até ultrapassar a última folha, em vez de parar após um bloco.
     private double getCanopyWallTopY(Vec3 outward) {
-        if (outward.lengthSqr() < 0.001) return getY() + 1.0;
-        Vec3 dir = outward.normalize();
-        Vec3 side = new Vec3(-dir.z, 0, dir.x);
-        int highestSupportY = Integer.MIN_VALUE;
+        // Define o topo usando apenas uma coluna de blocos conectados.
+        // Assim, uma copa distante ou separada por ar nunca vira alvo de subida.
+        BlockPos anchor = findLeafWallAnchor(outward);
+        if (anchor == null) return getY() + 1.0;
 
-        for (double depth : new double[]{0.40, 0.60, 0.80}) {
-            for (double lateral : new double[]{-0.40, 0.0, 0.40}) {
-                for (int dy = -2; dy <= 16; dy++) {
-                    BlockPos candidate = BlockPos.containing(
-                            getX() - dir.x * depth + side.x * lateral,
-                            getY() + dy,
-                            getZ() - dir.z * depth + side.z * lateral
-                    );
-                    var state = level().getBlockState(candidate);
-                    if (state.is(BlockTags.LEAVES) || state.is(BlockTags.LOGS)) {
-                        highestSupportY = Math.max(highestSupportY, candidate.getY());
-                    }
-                }
-            }
+        int topY = anchor.getY();
+        for (int dy = 1; dy <= 8; dy++) {
+            BlockPos above = anchor.above(dy);
+            var state = level().getBlockState(above);
+            if (!state.is(BlockTags.LEAVES) && !state.is(BlockTags.LOGS)) break;
+            topY = above.getY();
         }
-
-        return highestSupportY == Integer.MIN_VALUE
-                ? getY() + 1.0
-                : Math.max(getY() + 1.0, highestSupportY + 1.0);
+        return Math.max(getY() + 0.10, topY + 1.0);
     }
 
     private BlockPos findLeafWallAnchor(Vec3 outward) {
@@ -865,9 +854,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     if (!climbBlock || !isHighEnoughCanopyLeaf(candidate)) {
                         continue;
                     }
-                    if (state.is(BlockTags.LEAVES) && !isPartOfCanopy(candidate)) {
-                        continue;
-                    }
+                    // Na borda, até uma única folha pode iniciar a subida.
+                    // A continuidade é validada bloco a bloco durante a escalada;
+                    // não é necessário que esse primeiro bloco tenha vizinhos.
 
                     double score = Math.abs(depth - 0.60)
                             + Math.abs(lateral) * 1.2 + Math.abs(dy) * 0.18;
