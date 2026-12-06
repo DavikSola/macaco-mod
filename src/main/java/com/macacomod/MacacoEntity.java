@@ -49,6 +49,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
             SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Boolean> ESCALANDO_LATERAL =
             SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> SLEEP_PHASE_SYNC =
+            SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.INT);
 
     private static final RawAnimation IDLE =
             RawAnimation.begin().thenLoop("animation.macaco.idle");
@@ -62,8 +64,14 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private static final RawAnimation JUMP =
             RawAnimation.begin().thenPlay("animation.macaco.jump");
 
+    private static final RawAnimation SLEEP_START =
+            RawAnimation.begin().thenPlay("animation.macaco.sleep_start");
+
     private static final RawAnimation SLEEP =
             RawAnimation.begin().thenLoop("animation.macaco.sleep_hold");
+
+    private static final RawAnimation SLEEP_END =
+            RawAnimation.begin().thenPlay("animation.macaco.sleep_end");
 
     private static final RawAnimation EATING =
             RawAnimation.begin().thenPlay("animation.macaco.eating");
@@ -75,6 +83,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private int eatingParticleTicks = 0;
     private int sleepPhase = 0;
     private int sleepAnimationTicks = 0;
+    private int sleepStartDelay = -1;
+    private int wakeDelay = -1;
     private int soundTimer = 200;
     private int leafDirectionTimer = 0;
     private Vec3 leafDirection = Vec3.ZERO;
@@ -137,6 +147,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         builder.define(ANDANDO_INVERTIDO, false);
         builder.define(MOVENDO_NAS_FOLHAS, false);
         builder.define(ESCALANDO_LATERAL, false);
+        builder.define(SLEEP_PHASE_SYNC, 0);
     }
     @Override
     protected void registerGoals() {
@@ -171,26 +182,65 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 .getCollisionShape(level(), supportPos).isEmpty();
     }
 
+    private void setSleepPhase(int phase) {
+        sleepPhase = phase;
+        this.entityData.set(SLEEP_PHASE_SYNC, phase);
+    }
+
     private void updateSleep() {
-        boolean night = isNightTime();
-        boolean safeToSleep = hasSolidSupportBelow()
-                && !isWalkingUnderLeaves() && leafClimbPhase == 0
-                && !onClimbable();
+        // O servidor controla os tempos aleatórios e sincroniza a fase
+        // para que todos os clientes vejam exatamente a mesma animação.
+        if (this.level().isClientSide()) {
+            sleepPhase = this.entityData.get(SLEEP_PHASE_SYNC);
+        } else {
+            boolean night = isNightTime();
+            boolean safeToSleep = hasSolidSupportBelow()
+                    && !isWalkingUnderLeaves() && leafClimbPhase == 0
+                    && !onClimbable();
 
-        if (sleepPhase == 0 && night && safeToSleep) {
-            sleepPhase = 1;
-            sleepAnimationTicks = 0;
-        } else if ((sleepPhase == 1 || sleepPhase == 2)
-                && (!night || !safeToSleep)) {
-            sleepPhase = 3;
-            sleepAnimationTicks = 0;
-        }
+            // Cada macaco recebe seu próprio atraso antes de começar a dormir.
+            if (sleepPhase == 0 && night && safeToSleep) {
+                if (sleepStartDelay < 0) {
+                    sleepStartDelay = this.random.nextInt(201);
+                }
+                if (sleepStartDelay > 0) {
+                    sleepStartDelay--;
+                } else {
+                    setSleepPhase(1);
+                    sleepAnimationTicks = 0;
+                    sleepStartDelay = -1;
+                }
+            } else if (sleepPhase == 0) {
+                sleepStartDelay = -1;
+            }
 
-        if (sleepPhase == 1 || sleepPhase == 3) {
-            sleepAnimationTicks++;
-            if (sleepAnimationTicks >= SLEEP_ANIMATION_TICKS) {
-                sleepPhase = sleepPhase == 1 ? 2 : 0;
+            // Ao amanhecer, cada macaco espera um tempo diferente antes de acordar.
+            // Se perder o apoio ou começar a escalar, acorda sem atraso por segurança.
+            if (sleepPhase == 2 && !night) {
+                if (wakeDelay < 0) {
+                    wakeDelay = this.random.nextInt(201);
+                }
+                if (wakeDelay > 0) {
+                    wakeDelay--;
+                } else {
+                    setSleepPhase(3);
+                    sleepAnimationTicks = 0;
+                    wakeDelay = -1;
+                }
+            } else if (sleepPhase == 2 && !safeToSleep) {
+                setSleepPhase(3);
                 sleepAnimationTicks = 0;
+                wakeDelay = -1;
+            } else if (sleepPhase == 2 && night) {
+                wakeDelay = -1;
+            }
+
+            if (sleepPhase == 1 || sleepPhase == 3) {
+                sleepAnimationTicks++;
+                if (sleepAnimationTicks >= SLEEP_ANIMATION_TICKS) {
+                    setSleepPhase(sleepPhase == 1 ? 2 : 0);
+                    sleepAnimationTicks = 0;
+                }
             }
         }
 
@@ -1946,8 +1996,15 @@ public class MacacoEntity extends Animal implements GeoEntity {
         controllers.add(
                 new AnimationController<>("macaco_controller", state -> {
 
-                    if (sleepPhase != 0) {
+                    int currentSleepPhase = this.entityData.get(SLEEP_PHASE_SYNC);
+                    if (currentSleepPhase == 1) {
+                        return state.setAndContinue(SLEEP_START);
+                    }
+                    if (currentSleepPhase == 2) {
                         return state.setAndContinue(SLEEP);
+                    }
+                    if (currentSleepPhase == 3) {
+                        return state.setAndContinue(SLEEP_END);
                     }
 
                     if (eatingParticleTicks > 0) {
