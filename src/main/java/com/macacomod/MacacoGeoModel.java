@@ -29,6 +29,9 @@ public class MacacoGeoModel extends GeoModel<MacacoEntity> {
     private static final Identifier TEXTURA_NORMAL =
             Identifier.fromNamespaceAndPath("macaco-mod", "textures/entity/texturemonkey.png");
 
+    private static final Identifier TEXTURA_ESCALANDO =
+            Identifier.fromNamespaceAndPath("macaco-mod", "textures/entity/texturemonkeype.png");
+
     private static final Identifier TEXTURA_DORMINDO =
             Identifier.fromNamespaceAndPath("macaco-mod", "textures/entity/texturemonkeysleep.png");
 
@@ -49,8 +52,14 @@ public class MacacoGeoModel extends GeoModel<MacacoEntity> {
     public Identifier getTextureResource(GeoRenderState renderState) {
         boolean dormindo =
                 renderState.getOrDefaultGeckolibData(DORMINDO, false);
+        boolean escalando =
+                renderState.getOrDefaultGeckolibData(ESCALANDO, false);
 
-        return dormindo ? TEXTURA_DORMINDO : TEXTURA_NORMAL;
+        if (dormindo) {
+            return TEXTURA_DORMINDO;
+        }
+
+        return escalando ? TEXTURA_ESCALANDO : TEXTURA_NORMAL;
     }
 
     @Override
