@@ -1453,8 +1453,30 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         if (hasClearance(alignX, 0, alignZ)
                                 && hasHeadClearance(alignX, 0, alignZ)) {
                             this.setPos(this.getX() + alignX, this.getY(), this.getZ() + alignZ);
+                            this.setDeltaMovement(Vec3.ZERO);
+                            return;
                         }
-                        this.setDeltaMovement(Vec3.ZERO);
+
+                        // Se não consegue alinhar com a parede, não repete a
+                        // tentativa no mesmo ponto indefinidamente. Procura uma
+                        // face diferente; se não houver, tenta entrar no topo.
+                        Vec3 alternate = findDynamicLeafWallDirection();
+                        if (alternate.lengthSqr() > 0.001
+                                && Math.abs(outward.dot(alternate.normalize())) < 0.90) {
+                            leafDirection = alternate.normalize();
+                            leafWallPositionLocked = false;
+                            leafClimbTargetY = getCanopyWallTopY(leafDirection);
+                            this.setDeltaMovement(Vec3.ZERO);
+                            return;
+                        }
+                        setClimbingLeafWall(false);
+                        if (findTopLandingBehind()) {
+                            leafClimbPhase = 2;
+                            setLeafMoving(true);
+                            this.setDeltaMovement(Vec3.ZERO);
+                            return;
+                        }
+                        dropAndRetryTree();
                         return;
                     }
                     leafWallLockedX = this.getX();
