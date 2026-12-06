@@ -1808,13 +1808,14 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         return state.setAndContinue(EATING);
                     }
 
-                    // run_pe é exclusivo da subida no tronco ou na parede lateral de folhas.
-                    // Caminhar pendurado sob a copa mantém a pose invertida normal.
-                    if (leafClimbPhase == 1 || isClimbingLeafWall() || this.onClimbable()) {
+                    // run_pe é exclusivo da subida lateral pela parede de folhas.
+                    // No tronco, onClimbable() mantém o macaco ereto e usa a animação RUN.
+                    if (leafClimbPhase == 1
+                            || (isClimbingLeafWall() && !this.onClimbable())) {
                         return state.setAndContinue(RUN_PE);
                     }
 
-                    // Na parte superior da copa, mantém a corrida normal.
+                    // No tronco e na parte superior da copa, mantém a animação normal.
                     if (leafClimbPhase == 2) {
                         return state.setAndContinue(RUN);
                     }
