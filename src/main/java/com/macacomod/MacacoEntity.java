@@ -1250,8 +1250,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 if (initialTrunkDirection != null) {
                     float fixedClimbYaw = (float)(Math.atan2(-initialTrunkDirection.x,
                             initialTrunkDirection.z) * 180.0 / Math.PI);
-                    this.setYRot(fixedClimbYaw);
-                    this.setYHeadRot(fixedClimbYaw);
+                    MacacoEntity.this.setYRot(fixedClimbYaw);
+                    MacacoEntity.this.setYHeadRot(fixedClimbYaw);
                 }
                 getNavigation().stop();
                 setNoGravity(true);
