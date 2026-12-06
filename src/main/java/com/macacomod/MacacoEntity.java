@@ -1170,13 +1170,24 @@ public class MacacoEntity extends Animal implements GeoEntity {
         Vec3 forward = leafDirection.normalize();
         // Testa além da frente do corpo para reconhecer a última folha
         // antes de perder o apoio, sem exigir que o macaco avance no vazio.
-        double frontOffset = Math.max(0.55, getBbWidth() * 0.5 + 0.10);
-        boolean supportAtCenter = hasCanopySupportAt(getX(), getZ());
-        boolean supportAtFront = hasCanopySupportAt(
-                getX() + forward.x * frontOffset,
-                getZ() + forward.z * frontOffset
-        );
-        boolean reachedEdge = supportAtCenter && !supportAtFront;
+        // Confirma a borda com amostras sucessivas à frente. Uma única
+        // falha de detecção no bloco vizinho não basta: isso evita falsos
+        // positivos em copas irregulares, mas reconhece o fim real das folhas.
+        boolean supportAtCenter = support != null
+                || hasCanopySupportAt(getX(), getZ());
+        boolean supportAheadNear = hasCanopySupportAt(
+                getX() + forward.x * 0.32,
+                getZ() + forward.z * 0.32);
+        boolean supportAheadMiddle = hasCanopySupportAt(
+                getX() + forward.x * 0.58,
+                getZ() + forward.z * 0.58);
+        boolean supportAheadFar = hasCanopySupportAt(
+                getX() + forward.x * 0.88,
+                getZ() + forward.z * 0.88);
+        boolean reachedEdge = supportAtCenter
+                && !supportAheadNear
+                && !supportAheadMiddle
+                && !supportAheadFar;
 
         if (reachedEdge) {
             Vec3 exit = findClearCanopyExit();
