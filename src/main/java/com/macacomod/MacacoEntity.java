@@ -1371,7 +1371,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
             // Depois de subir mais de 2 blocos pela lateral, interrompe a
             // escalada vertical e avança para a frente, para pousar no topo.
-            if (getY() - leafClimbStartY >= 2.0) {
+            if (getY() - leafClimbStartY >= 2.3) {
                 setClimbingLeafWall(false);
                 if (findTopLandingBehind()) {
                     leafClimbPhase = 2;
