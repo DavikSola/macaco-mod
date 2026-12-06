@@ -92,6 +92,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private double edgeForwardRemaining = 0;
     private double leafClimbStartX = 0;
     private double leafClimbStartZ = 0;
+    private double leafClimbStartY = 0;
     private boolean leavingCanopyEdge = false;
     private boolean autoClimbingTree = false;
     private int edgeExitAttempts = 0;
@@ -1061,6 +1062,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafDirection = exit;
                 leafClimbStartX = getX();
                 leafClimbStartZ = getZ();
+                leafClimbStartY = getY();
                 // Começa a subir assim que toca a borda, sem avançar um bloco.
                 leafClimbTargetY = getCanopyWallTopY(exit);
                 edgeForwardRemaining = 0.0;
@@ -1164,6 +1166,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafDirection = exit;
                 leafClimbStartX = getX();
                 leafClimbStartZ = getZ();
+                leafClimbStartY = getY();
                 // Começa a subir assim que toca a borda, sem avançar um bloco.
                 leafClimbTargetY = getCanopyWallTopY(exit);
                 edgeForwardRemaining = 0.0;
@@ -1365,6 +1368,32 @@ public class MacacoEntity extends Animal implements GeoEntity {
             Vec3 outward = leafDirection.lengthSqr() > 0.001
                     ? leafDirection.normalize() : Vec3.ZERO;
             BlockPos wall = findLeafWallAnchor(outward);
+
+            // Depois de subir mais de 2 blocos pela lateral, interrompe a
+            // escalada vertical e avança para a frente, para pousar no topo.
+            if (getY() - leafClimbStartY >= 2.0) {
+                setClimbingLeafWall(false);
+                if (findTopLandingBehind()) {
+                    leafClimbPhase = 2;
+                    setLeafMoving(true);
+                    this.setDeltaMovement(Vec3.ZERO);
+                    return;
+                }
+                // Sem apoio à frente, não fica suspenso: procura outra face
+                // escalável antes de desistir desta copa.
+                Vec3 alternate = findDynamicLeafWallDirection();
+                if (alternate.lengthSqr() > 0.001
+                        && Math.abs(leafDirection.normalize().dot(alternate.normalize())) < 0.90) {
+                    leafDirection = alternate.normalize();
+                    leafWallPositionLocked = false;
+                    leafClimbTargetY = getCanopyWallTopY(leafDirection);
+                    leafClimbStartY = getY();
+                    this.setDeltaMovement(Vec3.ZERO);
+                    return;
+                }
+                dropAndRetryTree();
+                return;
+            }
 
             // A cada tick confirma novamente a parede e o espaço acima.
             // Se alguém colocar/retirar um bloco, abandona a rota obstruída
