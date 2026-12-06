@@ -27,10 +27,10 @@ public class MacacoGeoModel extends GeoModel<MacacoEntity> {
             Identifier.fromNamespaceAndPath("macaco-mod", "entity/macaco");
 
     private static final Identifier TEXTURA_NORMAL =
-            Identifier.fromNamespaceAndPath("macaco-mod", "textures/entity/macaco.png");
+            Identifier.fromNamespaceAndPath("macaco-mod", "textures/entity/texturemonkey.png");
 
     private static final Identifier TEXTURA_DORMINDO =
-            Identifier.fromNamespaceAndPath("macaco-mod", "textures/entity/macaco.png");
+            Identifier.fromNamespaceAndPath("macaco-mod", "textures/entity/texturemonkeysleep.png");
 
     @Override
     public Identifier getModelResource(GeoRenderState renderState) {
