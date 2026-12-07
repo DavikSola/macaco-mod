@@ -116,10 +116,12 @@ public final class MacacoHitboxes {
     }
 
     private static Vec3 rotate(Vec3 point, Vec3 rotation) {
+        // GeckoLib converte as rotações Bedrock para o espaço Java assim:
+        // X e Y invertidos; Z mantido. A hitbox precisa usar a mesma convenção.
         return point
-                .xRot((float) Math.toRadians(rotation.x))
-                .yRot((float) Math.toRadians(rotation.y))
-                .zRot((float) Math.toRadians(-rotation.z));
+                .xRot((float) Math.toRadians(-rotation.x))
+                .yRot((float) Math.toRadians(-rotation.y))
+                .zRot((float) Math.toRadians(rotation.z));
     }
 
     private static Vec3 around(Vec3 point, Vec3 pivot, Vec3 rotation) {
