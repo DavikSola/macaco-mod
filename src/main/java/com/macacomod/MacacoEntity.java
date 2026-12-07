@@ -2163,7 +2163,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
             // O primeiro golpe depois do roubo faz o macaco soltar o item.
             if (!stolenItem.isEmpty() && stolenAtTick >= 0
                     && tickCount > stolenAtTick && hurtTime > 0) {
-                spawnAtLocation(stolenItem.copy());
+                if (this.level() instanceof ServerLevel serverLevel) {
+                    spawnAtLocation(serverLevel, stolenItem.copy());
+                }
                 stolenItem = ItemStack.EMPTY;
                 stolenAtTick = -1;
             }
