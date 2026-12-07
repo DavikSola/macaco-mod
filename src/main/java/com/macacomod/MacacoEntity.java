@@ -354,16 +354,26 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
     private Vec3 getAdjacentLogDirection() {
         if (sleepPhase != 0) return null;
-        double[][] directions = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+
+        // A detecção acompanha toda a altura do corpo e considera a lateral
+        // real do tronco. A amostragem antiga verificava só três alturas fixas,
+        // podendo não encontrar a madeira entre esses pontos.
+        double[][] directions = {
+            {1, 0}, {-1, 0}, {0, 1}, {0, -1}
+        };
+        double[] distances = {0.42, 0.55, 0.70, 0.82};
+        double minY = getY() + 0.08;
+        double maxY = getY() + Math.max(0.8, getBbHeight() - 0.08);
+
         for (double[] direction : directions) {
-            for (int height = 0; height <= 2; height++) {
-                BlockPos pos = BlockPos.containing(
-                    this.getX() + direction[0] * 0.55,
-                    this.getY() + 0.5 + height * 0.8,
-                    this.getZ() + direction[1] * 0.55
-                );
-                if (this.level().getBlockState(pos).is(BlockTags.LOGS)) {
-                    return new Vec3(direction[0], 0, direction[1]);
+            for (double distance : distances) {
+                double sampleX = getX() + direction[0] * distance;
+                double sampleZ = getZ() + direction[1] * distance;
+                for (double sampleY = minY; sampleY <= maxY; sampleY += 0.30) {
+                    BlockPos pos = BlockPos.containing(sampleX, sampleY, sampleZ);
+                    if (level().getBlockState(pos).is(BlockTags.LOGS)) {
+                        return new Vec3(direction[0], 0, direction[1]);
+                    }
                 }
             }
         }
