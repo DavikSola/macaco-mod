@@ -1405,21 +1405,40 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     || level().getNearestPlayer(MacacoEntity.this, 8.0) != null) return false;
             BlockPos origin = blockPosition();
             BlockPos best = null;
-            double bestDistance = 576.0;
-            // Amplia a procura para árvores próximas, inclusive copas altas.
-            for (BlockPos pos : BlockPos.betweenClosed(
-                    origin.offset(-16, -4, -16), origin.offset(16, 48, 16))) {
-                if (!level().getBlockState(pos).is(BlockTags.LOGS)
-                        || !isQualifiedTree(pos)) continue;
-                // Após falhar numa copa estreita, procura outra árvore em vez
-                // de voltar imediatamente ao mesmo tronco.
-                if (rejectedTreeX != Integer.MIN_VALUE
-                        && Math.abs(pos.getX() - rejectedTreeX) <= 4
-                        && Math.abs(pos.getZ() - rejectedTreeZ) <= 4) continue;
-                double distance = distanceToSqr(pos.getX()+0.5, pos.getY()+0.5, pos.getZ()+0.5);
-                if (distance > 0.50 && distance < bestDistance) {
-                    bestDistance = distance;
-                    best = pos.immutable();
+            double bestDistance = Double.MAX_VALUE;
+
+            // Procura a madeira em toda a altura disponível do mundo.
+            // Não existe mais limite fixo de 48 blocos: árvores muito altas
+            // continuam sendo encontradas e podem ser escaladas até a copa.
+            for (int dx = -16; dx <= 16; dx++) {
+                for (int dz = -16; dz <= 16; dz++) {
+                    int x = origin.getX() + dx;
+                    int z = origin.getZ() + dz;
+                    for (int y = Math.max(level().getMinY(), origin.getY() - 4);
+                         y < level().getMaxY(); y++) {
+                        BlockPos pos = new BlockPos(x, y, z);
+                        if (!level().getBlockState(pos).is(BlockTags.LOGS)) continue;
+
+                        // Após falhar numa copa estreita, procura outra árvore
+                        // em vez de voltar imediatamente ao mesmo tronco.
+                        if (rejectedTreeX != Integer.MIN_VALUE
+                                && Math.abs(pos.getX() - rejectedTreeX) <= 4
+                                && Math.abs(pos.getZ() - rejectedTreeZ) <= 4) {
+                            continue;
+                        }
+                        if (!isQualifiedTree(pos)) continue;
+
+                        // Prioriza troncos próximos na horizontal, mas não
+                        // descarta madeira só porque está muitos blocos acima.
+                        double horizontalDistance = dx * dx + dz * dz;
+                        double verticalDistance = Math.abs(y - origin.getY());
+                        double score = horizontalDistance
+                                + verticalDistance * verticalDistance * 0.04;
+                        if (score > 0.50 && score < bestDistance) {
+                            bestDistance = score;
+                            best = pos.immutable();
+                        }
+                    }
                 }
             }
             if (best == null) { cooldown = 12 + random.nextInt(14); return false; }
