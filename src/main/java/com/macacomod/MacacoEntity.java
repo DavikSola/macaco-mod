@@ -1600,6 +1600,15 @@ public class MacacoEntity extends Animal implements GeoEntity {
             setClimbingLeafWall(true);
             Vec3 outward = leafDirection.lengthSqr() > 0.001
                     ? leafDirection.normalize() : Vec3.ZERO;
+            // Mantém o modelo perfeitamente ereto e voltado para a parede
+            // durante toda a escalada lateral, sem a IA girar o corpo.
+            if (outward.lengthSqr() > 0.001) {
+                float climbYaw = (float)(Math.atan2(-outward.x, outward.z)
+                        * 180.0 / Math.PI) + 205.0F;
+                setYRot(climbYaw);
+                setYHeadRot(climbYaw);
+                setYBodyRot(climbYaw);
+            }
             BlockPos wall = findLeafWallAnchor(outward);
 
             // Depois de subir mais de 2 blocos pela lateral, interrompe a
@@ -1681,7 +1690,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 // Durante a subida lateral, somente a orientação visual fica invertida.
                 float backToWallYaw = (float)(Math.atan2(-outward.x, outward.z)
                         * 180.0 / Math.PI) + 205.0F;
-                turnSmoothly(backToWallYaw, 12.0F);
+                setYRot(backToWallYaw);
+                setYHeadRot(backToWallYaw);
+                setYBodyRot(backToWallYaw);
                 double sideOffset = 0.5 + getBbWidth() * 0.5 + 0.18;
                 if (!leafWallPositionLocked) {
                     double wallX = wall.getX() + 0.5 + outward.x * sideOffset;
