@@ -223,8 +223,12 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (!night) {
                 sleepFinishedThisNight = false;
             }
-            boolean safeToSleep = hasSolidSupportBelow()
-                    && !isWalkingUnderLeaves() && leafClimbPhase == 0
+            // Pode dormir tanto no chão quanto pendurado sob uma copa.
+            // Na copa, mantém a pose invertida durante deitar, dormir e acordar.
+            boolean sleepingUnderCanopy = isWalkingUnderLeaves()
+                    && getLeafSupportAbove() != null;
+            boolean safeToSleep = (hasSolidSupportBelow() || sleepingUnderCanopy)
+                    && leafClimbPhase == 0 && !autoClimbingTree
                     && !onClimbable();
 
             // Cada macaco recebe seu próprio atraso antes de começar a dormir.
@@ -286,7 +290,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         boolean sleepingOrWaking = sleepPhase != 0;
-        setNoGravity(false);
+        setNoGravity(sleepingOrWaking && isWalkingUnderLeaves());
         setNoAi(sleepingOrWaking);
         if (sleepingOrWaking) {
             getNavigation().stop();
@@ -1242,10 +1246,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (nearbyPlayer != null && awayFromPlayer.lengthSqr() > 0.001) {
                 score += candidate.dot(awayFromPlayer) * 5.0;
             }
-            // Só escolhe rotas com uma margem de segurança: precisa haver
-            // apoio por pelo menos três passos, para não conduzir o macaco
-            // até ficar com o corpo quase inteiro na beirada da copa.
-            if (supportedSteps < 3) continue;
+            // Só escolhe caminhos com apoio em todos os cinco passos
+            // verificados. Assim, a IA prefere permanecer bem no interior
+            // da copa, longe das bordas.
+            if (supportedSteps < 5) continue;
 
             if (score > bestScore) {
                 bestScore = score;
@@ -2002,9 +2006,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
                 // Mantém a pose invertida por alguns ticks durante pequenas falhas
                 // de detecção, evitando tremedeira ao passar entre folhas.
-                boolean underLeaves = sleepPhase == 0 &&
-                        (hasLeafSupport || (isWalkingUnderLeaves()
-                                && (leafSupportGraceTicks > 0 || leafNoRouteTicks > 0)));
+                boolean underLeaves = hasLeafSupport
+                        || (isWalkingUnderLeaves()
+                                && (sleepPhase != 0
+                                        || leafSupportGraceTicks > 0
+                                        || leafNoRouteTicks > 0));
 
                 if (underLeaves) {
                     autoClimbingTree = false;
@@ -2012,9 +2018,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 }
                 this.setWalkingUnderLeaves(underLeaves);
 
-                if (underLeaves) {
+                if (underLeaves && sleepPhase == 0) {
                     updateLeafCrawling();
-                } else {
+                } else if (!underLeaves) {
                     leafDirection = Vec3.ZERO;
                     leafDirectionTimer = 0;
                 }
@@ -2024,9 +2030,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         this.setNoGravity(
-                sleepPhase == 0 &&
-                (this.isWalkingUnderLeaves() || leafClimbPhase == 1
-                        || leafClimbPhase == 2 || autoClimbingTree)
+                (this.isWalkingUnderLeaves()
+                        && (sleepPhase != 0 || leafClimbPhase == 0))
+                || (sleepPhase == 0 && (leafClimbPhase == 1
+                        || leafClimbPhase == 2 || autoClimbingTree))
         );
 
         // Atualiza a hitbox apenas quando muda entre pose normal e deitada.
