@@ -94,8 +94,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private int soundTimer = 200;
     private int leafDirectionTimer = 0;
     private Vec3 leafDirection = Vec3.ZERO;
-    // Pausas naturais durante a caminhada invertida: IDLE enquanto para, RUN enquanto anda.
-    private int canopyPauseTicks = 0;
+    // A IA pode parar na copa e decidir depois se volta a caminhar.
+    // Enquanto não escolher retomar, permanece em IDLE sem se deslocar.
+    private boolean canopyPaused = false;
+    private int canopyDecisionTicks = 0;
     private int canopyWalkTicks = 0;
     private int canopyNextPauseAt = 100 + random.nextInt(101);
 
@@ -1317,18 +1319,35 @@ public class MacacoEntity extends Animal implements GeoEntity {
             return;
         }
 
-        // Pausa ocasional sob a copa. Durante a pausa, MOVENDO_NAS_FOLHAS
-        // fica falso e o controlador escolhe IDLE; ao retomar, escolhe RUN.
-        if (canopyPauseTicks > 0) {
-            canopyPauseTicks--;
+        // Quando está parado, a IA reavalia de tempos em tempos se quer voltar
+        // a andar. Se não escolher retomar, continua em IDLE e não se desloca.
+        if (canopyPaused) {
             setLeafMoving(false);
             setDeltaMovement(Vec3.ZERO);
+            if (canopyDecisionTicks > 0) {
+                canopyDecisionTicks--;
+                return;
+            }
+
+            Vec3 resumeDirection = findFreeCanopyDirection();
+            canopyDecisionTicks = 40 + random.nextInt(61);
+            if (resumeDirection.lengthSqr() > 0.001
+                    && random.nextInt(4) == 0) {
+                leafDirection = resumeDirection;
+                leafDirectionTimer = 4;
+                canopyPaused = false;
+                canopyWalkTicks = 0;
+                setLeafMoving(true);
+            }
             return;
         }
+
+        // A IA escolhe espontaneamente quando fazer uma pausa na copa.
         if (canopyWalkTicks >= canopyNextPauseAt) {
             canopyWalkTicks = 0;
             canopyNextPauseAt = 100 + random.nextInt(101);
-            canopyPauseTicks = 30 + random.nextInt(71);
+            canopyPaused = true;
+            canopyDecisionTicks = 40 + random.nextInt(61);
             setLeafMoving(false);
             setDeltaMovement(Vec3.ZERO);
             return;
