@@ -89,6 +89,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private int wakeDelay = -1;
     // Impede que volte a deitar depois de acordar antes do amanhecer.
     private boolean sleepFinishedThisNight = false;
+    // Se decidir dormir enquanto estiver na copa, primeiro cai e só dorme no chão.
+    private boolean sleepAfterFalling = false;
     private int soundTimer = 200;
     private int leafDirectionTimer = 0;
     private Vec3 leafDirection = Vec3.ZERO;
@@ -225,27 +227,38 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (!night) {
                 sleepFinishedThisNight = false;
             }
-            // Pode dormir tanto no chão quanto pendurado sob uma copa.
-            // Na copa, mantém a pose invertida durante deitar, dormir e acordar.
-            boolean sleepingUnderCanopy = isWalkingUnderLeaves()
-                    && getLeafSupportAbove() != null;
-            boolean safeToSleep = (hasSolidSupportBelow() || sleepingUnderCanopy)
-                    && leafClimbPhase == 0 && !autoClimbingTree
-                    && !onClimbable();
-
-            // Cada macaco recebe seu próprio atraso antes de começar a dormir.
-            if (sleepPhase == 0 && night && safeToSleep && !sleepFinishedThisNight) {
+            // Se decidir dormir enquanto estiver pendurado, solta as folhas
+            // e espera chegar ao chão. Nunca executa a animação de sono na copa.
+            if (sleepPhase == 0 && night && isWalkingUnderLeaves()
+                    && !sleepFinishedThisNight && !sleepAfterFalling) {
                 if (sleepStartDelay < 0) {
                     sleepStartDelay = this.random.nextInt(201);
                 }
                 if (sleepStartDelay > 0) {
                     sleepStartDelay--;
                 } else {
+                    sleepAfterFalling = true;
+                    sleepStartDelay = -1;
+                    dropAndRetryTree();
+                }
+            }
+
+            // Depois da queda, só começa a dormir quando estiver apoiado no chão.
+            boolean safeToSleep = hasSolidSupportBelow() && onGround()
+                    && leafClimbPhase == 0 && !autoClimbingTree
+                    && !isWalkingUnderLeaves() && !onClimbable();
+
+            if (sleepPhase == 0 && night && safeToSleep && !sleepFinishedThisNight) {
+                if (sleepAfterFalling || sleepStartDelay < 0) {
+                    sleepAfterFalling = false;
                     setSleepPhase(1);
                     sleepAnimationTicks = 0;
                     sleepStartDelay = -1;
+                } else if (sleepStartDelay > 0) {
+                    sleepStartDelay--;
                 }
-            } else if (sleepPhase == 0) {
+            } else if (sleepPhase == 0 && !sleepAfterFalling
+                    && !isWalkingUnderLeaves()) {
                 sleepStartDelay = -1;
             }
 
@@ -293,8 +306,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         boolean sleepingOrWaking = sleepPhase != 0;
         setNoGravity(sleepingOrWaking && isWalkingUnderLeaves());
-        setNoAi(sleepingOrWaking);
-        if (sleepingOrWaking) {
+        setNoAi(sleepingOrWaking || sleepAfterFalling);
+        if (sleepingOrWaking || sleepAfterFalling) {
             getNavigation().stop();
             setLeafMoving(false);
         }
