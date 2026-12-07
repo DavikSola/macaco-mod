@@ -1320,8 +1320,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
         @Override
         public boolean canUse() {
             if (cooldown > 0) { cooldown--; return false; }
+            // Quando um jogador se aproxima, libera o controle de movimento
+            // para o AvoidEntityGoal, inclusive quando o macaco está no topo da copa.
             if (level().isClientSide() || sleepPhase != 0
-                    || isWalkingUnderLeaves() || leafClimbPhase != 0) return false;
+                    || isWalkingUnderLeaves() || leafClimbPhase != 0
+                    || level().getNearestPlayer(MacacoEntity.this, 8.0) != null) return false;
             BlockPos origin = blockPosition();
             BlockPos best = null;
             double bestDistance = 576.0;
@@ -1359,6 +1362,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         public boolean canContinueToUse() {
             return targetLog != null && sleepPhase == 0 && !isWalkingUnderLeaves()
                     && leafClimbPhase == 0
+                    && level().getNearestPlayer(MacacoEntity.this, 8.0) == null
                     && (autoClimbingTree || getNavigation().isInProgress())
                     && distanceToSqr(targetX, getY(), targetZ) < 196.0;
         }
