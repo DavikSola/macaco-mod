@@ -823,8 +823,6 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // Retorna true somente quando já está encostado no ponto de entrada.
     private boolean alignUnderCanopy(BlockPos support) {
         double targetX = support.getX() + 0.5;
-        // Ajuste visual pequeno: aproxima o modelo invertido da face inferior
-        // da folha sem colocar a hitbox dentro do bloco.
         double targetY = support.getY() - getBbHeight() - 0.001;
         double targetZ = support.getZ() + 0.5;
         double dx = targetX - getX();
