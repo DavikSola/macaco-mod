@@ -1466,7 +1466,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             double nearestDistance = 12.0 * 12.0;
             for (MacacoEntity other : level().getEntitiesOfClass(
                     MacacoEntity.class, getBoundingBox().inflate(12.0))) {
-                if (other == this || !other.isAlive()
+                if (other == MacacoEntity.this || !other.isAlive()
                         || other.sleepPhase != 0
                         || other.isWalkingUnderLeaves()
                         || other.autoClimbingTree) {
