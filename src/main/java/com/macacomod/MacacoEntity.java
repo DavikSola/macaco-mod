@@ -196,7 +196,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
         this.goalSelector.addGoal(2, new TreeClimbGoal());
         this.goalSelector.addGoal(3,
                 new AvoidEntityGoal<>(this, Player.class, 8.0F, 1.25, 1.6));
-        this.goalSelector.addGoal(4, new WaterAvoidingRandomStrollGoal(this, 1.4));
+        this.goalSelector.addGoal(4, new FollowMonkeyGroupGoal());
+        this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 1.4));
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -1439,6 +1440,84 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
     // Procura jogadores próximos na jungle. Não espera um tempo fixo:
     // aproxima-se assim que detecta alguém e acelera se o jogador se mover.
+    private class FollowMonkeyGroupGoal extends Goal {
+        private MacacoEntity groupLeader;
+        private int recalcDelay;
+
+        FollowMonkeyGroupGoal() {
+            setFlags(java.util.EnumSet.of(Goal.Flag.MOVE));
+        }
+
+        @Override
+        public boolean canUse() {
+            if (level().isClientSide() || sleepPhase != 0
+                    || !stolenItem.isEmpty() || isWalkingUnderLeaves()
+                    || autoClimbingTree || leafClimbPhase != 0) {
+                return false;
+            }
+
+            if (recalcDelay > 0) {
+                recalcDelay--;
+                return false;
+            }
+            recalcDelay = 20 + random.nextInt(20);
+
+            groupLeader = null;
+            double nearestDistance = 12.0 * 12.0;
+            for (MacacoEntity other : level().getEntitiesOfClass(
+                    MacacoEntity.class, getBoundingBox().inflate(12.0))) {
+                if (other == this || !other.isAlive()
+                        || other.sleepPhase != 0
+                        || other.isWalkingUnderLeaves()
+                        || other.autoClimbingTree) {
+                    continue;
+                }
+
+                double distance = distanceToSqr(other);
+                if (distance > 4.0 * 4.0 && distance < nearestDistance) {
+                    nearestDistance = distance;
+                    groupLeader = other;
+                }
+            }
+            return groupLeader != null;
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return groupLeader != null && groupLeader.isAlive()
+                    && sleepPhase == 0 && stolenItem.isEmpty()
+                    && !isWalkingUnderLeaves() && !autoClimbingTree
+                    && leafClimbPhase == 0
+                    && distanceToSqr(groupLeader) > 3.5 * 3.5
+                    && distanceToSqr(groupLeader) < 16.0 * 16.0;
+        }
+
+        @Override
+        public void start() {
+            if (groupLeader != null) {
+                getNavigation().moveTo(groupLeader, 1.05);
+            }
+        }
+
+        @Override
+        public void tick() {
+            if (groupLeader != null && groupLeader.isAlive()) {
+                getLookControl().setLookAt(groupLeader, 20.0F, 20.0F);
+                if (distanceToSqr(groupLeader) > 3.5 * 3.5) {
+                    getNavigation().moveTo(groupLeader, 1.05);
+                } else {
+                    getNavigation().stop();
+                }
+            }
+        }
+
+        @Override
+        public void stop() {
+            groupLeader = null;
+            getNavigation().stop();
+        }
+    }
+
     private class TheftGoal extends Goal {
         private Player target;
 
