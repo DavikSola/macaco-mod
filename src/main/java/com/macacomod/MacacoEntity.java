@@ -157,7 +157,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
     }
 
     @Override
-    public EntityDimensions getDimensions(Pose pose) {
+    protected EntityDimensions getDefaultDimensions(Pose pose) {
         if (getHitboxMode() == 1) {
             // Deitado: hitbox mais baixa e um pouco mais larga.
             return EntityDimensions.scalable(0.85F, 0.45F);
