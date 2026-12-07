@@ -1248,6 +1248,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafClimbPhase = 1;
                 leafClimbTopRetries = 0;
                 leafWallPositionLocked = false;
+                setClimbingLeafWall(true);
                 setWalkingUnderLeaves(true);
                 setNoGravity(true);
                 setLeafMoving(true);
@@ -1261,6 +1262,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             // Inicia a subida ainda com uma folha da copa por perto,
             // mas deixa o macaco ereto antes de avançar pela lateral.
             setWalkingUnderLeaves(false);
+            setClimbingLeafWall(true);
             leavingCanopyEdge = false;
             if (this.getY() >= leafClimbTargetY - 0.03) {
                 // Antes de finalizar a subida, procura folhas e espaço livre
@@ -1370,6 +1372,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 edgeExitAttempts = 0;
                 leafClimbPhase = 1;
                 leafWallPositionLocked = false;
+                setClimbingLeafWall(true);
                 setWalkingUnderLeaves(true);
                 setNoGravity(true);
                 setLeafMoving(true);
@@ -1594,6 +1597,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             // A escalada lateral é feita na vertical, com o corpo ereto e
             // encostado na parede de folhas. Nunca sobe diagonalmente no vazio.
             setWalkingUnderLeaves(false);
+            setClimbingLeafWall(true);
             Vec3 outward = leafDirection.lengthSqr() > 0.001
                     ? leafDirection.normalize() : Vec3.ZERO;
             BlockPos wall = findLeafWallAnchor(outward);
