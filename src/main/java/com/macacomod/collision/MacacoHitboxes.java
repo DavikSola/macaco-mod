@@ -163,7 +163,9 @@ public final class MacacoHitboxes {
 
         result = result.scale(1.0 / 16.0);
         if (inverted) {
-            result = result.zRot((float) (-Math.PI / 2)).add(0, height + 0.1, 0);
+            // Mesmo pivô usado por MacacoRenderer: translada para cima e
+            // gira 180 graus no eixo Z para deixar o corpo de cabeça para baixo.
+            result = result.zRot((float) Math.PI).add(0, height + 0.45, 0);
         }
 
         return result.yRot((float) Math.toRadians(180 - yaw)).add(feet);
