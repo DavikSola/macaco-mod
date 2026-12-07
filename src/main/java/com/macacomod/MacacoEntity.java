@@ -149,22 +149,24 @@ public class MacacoEntity extends Animal implements GeoEntity {
         super(entityType, level);
     }
 
-    // O Minecraft usa uma caixa retangular; ela acompanha a pose geral do modelo.
+    // A hitbox do Minecraft é sempre retangular; estas medidas aproximam
+    // melhor o contorno visível do corpo sem deixar uma caixa larga demais.
     private int lastHitboxMode = -1;
 
     private int getHitboxMode() {
-        return sleepPhase != 0 ? 1 : 0;
+        if (sleepPhase != 0) return 1;
+        return isWalkingUnderLeaves() ? 2 : 0;
     }
 
     @Override
     protected EntityDimensions getDefaultDimensions(Pose pose) {
         if (getHitboxMode() == 1) {
-            // Deitado: hitbox mais baixa e um pouco mais larga.
-            return EntityDimensions.scalable(0.85F, 0.45F);
+            // Deitado, inclusive pendurado de cabeça para baixo.
+            return EntityDimensions.scalable(0.62F, 0.38F);
         }
 
-        // Em pé, correndo, pulando, escalando e andando invertido.
-        return EntityDimensions.scalable(0.80F, 0.85F);
+        // Caixa mais justa ao corpo nas poses normais e invertidas.
+        return EntityDimensions.scalable(0.62F, 0.72F);
     }
 
     @Override
@@ -1227,7 +1229,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
             }
 
             int supportedSteps = 1;
-            for (int sample = 2; sample <= 5; sample++) {
+            // Exige uma faixa longa de folhas à frente: a IA escolhe caminhos
+            // pelo interior da copa, mantendo aproximadamente um bloco de margem.
+            for (int sample = 2; sample <= 14; sample++) {
                 double dx = candidate.x * step * sample;
                 double dz = candidate.z * step * sample;
                 if (!hasCanopySupportAt(getX() + dx, getZ() + dz)
@@ -1246,10 +1250,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (nearbyPlayer != null && awayFromPlayer.lengthSqr() > 0.001) {
                 score += candidate.dot(awayFromPlayer) * 5.0;
             }
-            // Só escolhe caminhos com apoio em todos os cinco passos
-            // verificados. Assim, a IA prefere permanecer bem no interior
-            // da copa, longe das bordas.
-            if (supportedSteps < 5) continue;
+            // Só escolhe caminhos com apoio nos 14 passos verificados.
+            // Se não houver essa margem, prefere parar em vez de chegar à borda.
+            if (supportedSteps < 14) continue;
 
             if (score > bestScore) {
                 bestScore = score;
@@ -1293,10 +1296,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (nextDirection.lengthSqr() > 0.001) {
                 leafDirection = nextDirection;
                 leafNoRouteTicks = 0;
+            } else {
+                // Não conserva uma direção antiga que possa levar à beirada.
+                leafDirection = Vec3.ZERO;
             }
-            // Mantém o rumo por tempo suficiente para atravessar a copa,
-            // em vez de recalcular a direção e balançar de um lado para o outro.
-            leafDirectionTimer = 18;
+            // Reavalia frequentemente para nunca percorrer um trecho longo
+            // sem confirmar que continua existindo uma faixa segura de folhas.
+            leafDirectionTimer = 4;
         }
 
         if (leafDirection.lengthSqr() < 0.001) {
@@ -1330,20 +1336,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 getX() + forward.x * 0.88,
                 getZ() + forward.z * 0.88);
         boolean reachedEdge = supportAtCenter
-                && !supportAheadNear
-                && !supportAheadMiddle
-                && !supportAheadFar;
+                && (!supportAheadNear
+                        || !supportAheadMiddle
+                        || !supportAheadFar);
 
         if (reachedEdge) {
-            // A IA pode decidir abandonar a copa e cair no chão.
-            // A chance é pequena por tick para não provocar quedas constantes.
-            if (random.nextInt(100) < 2) {
-                dropAndRetryTree();
-                return;
-            }
-
-            // Recuar antes da beirada: só aceita outra rota que tenha margem
-            // de apoio suficiente; se não houver, aguarda e reavalia.
+            // Ao detectar falta de folhas à frente, interrompe o avanço.
+            // Só muda para outra direção se ela tiver uma faixa longa de apoio.
             Vec3 alternate = findFreeCanopyDirection();
             if (alternate.lengthSqr() > 0.001
                     && alternate.normalize().dot(forward) < 0.95) {
