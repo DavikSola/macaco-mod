@@ -13,6 +13,7 @@ public class MacacoRenderer
 
     public MacacoRenderer(EntityRendererProvider.Context context) {
         super(context, new MacacoGeoModel());
+        addRenderLayer(new MacacoStolenItemLayer(context, this));
     }
 
     @Override
