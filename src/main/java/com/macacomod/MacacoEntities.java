@@ -9,7 +9,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
-import net.minecraft.world.entity.SpawnPlacementType;
+import net.minecraft.world.entity.SpawnPlacementTypes;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.level.levelgen.Heightmap;
 
@@ -33,9 +33,8 @@ public final class MacacoEntities {
                                 MacacoEntity::new,
                                 MobCategory.CREATURE,
                                 builder -> builder
-                                        .sized(0.80F, 0.85F)
                                         .spawnPlacement(
-                                                SpawnPlacementType.ON_GROUND,
+                                                SpawnPlacementTypes.ON_GROUND,
                                                 Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                                                 Animal::checkAnimalSpawnRules
                                         )
