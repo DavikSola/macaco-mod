@@ -1256,65 +1256,17 @@ public class MacacoEntity extends Animal implements GeoEntity {
         // A altura é ajustada somente ao entrar na copa. Durante a caminhada,
         // manter o Y fixo evita tremores quando a copa tem folhas em níveis diferentes.
 
-        // À noite, sair da parte inferior da copa é prioridade para alcançar um local de descanso.
-        if (isNightTime() && leafClimbPhase == 0 && support != null) {
-            Vec3 exit = findClearCanopyExit();
-            if (exit.lengthSqr() > 0.001) {
-                leafDirection = exit;
-                leafClimbStartX = getX();
-                leafClimbStartZ = getZ();
-                leafClimbStartY = getY();
-                leafClimbTargetY = getCanopyWallTopY(exit);
-                edgeForwardRemaining = 0.0;
-                leavingCanopyEdge = true;
-                edgeExitAttempts = 0;
-                leafClimbPhase = 1;
-                leafClimbTopRetries = 0;
-                leafWallPositionLocked = false;
-                setClimbingLeafWall(true);
-                setWalkingUnderLeaves(true);
-                setNoGravity(true);
-                setLeafMoving(true);
-                return;
-            }
-        }
-
-        // Primeiro contorna a borda da copa; depois sobe fora das folhas.
-        if (leafClimbPhase == 1) {
-            setLeafMoving(true);
-            // Inicia a subida ainda com uma folha da copa por perto,
-            // mas deixa o macaco ereto antes de avançar pela lateral.
-            setWalkingUnderLeaves(false);
-            setClimbingLeafWall(true);
+        // O macaco não escala a lateral da copa: permanece pendurado
+        // de cabeça para baixo e percorre somente folhas que tenham apoio.
+        if (leafClimbPhase != 0) {
+            leafClimbPhase = 0;
+            leafClimbStuckTicks = 0;
+            edgeForwardRemaining = 0;
             leavingCanopyEdge = false;
-            if (this.getY() >= leafClimbTargetY - 0.03) {
-                // Antes de finalizar a subida, procura folhas e espaço livre
-                // PARA TRÁS do macaco. Sem um pouso válido, sobe mais um pouco
-                // e repete a verificação em vez de parar na borda.
-                if (findTopLandingBehind()) {
-                    leafClimbPhase = 2;
-                    leafClimbTopRetries = 0;
-                    leavingCanopyEdge = false;
-                    setClimbingLeafWall(false);
-                    this.setWalkingUnderLeaves(false);
-                    this.setNoGravity(true);
-                    setLeafMoving(true);
-                    leafDirectionTimer = 0;
-                } else {
-                    // A parede terminou, mas não há folha de apoio à frente
-                    // para concluir a subida. Não sobe no vazio nem fica suspenso.
-                    dropAndRetryTree();
-                    return;
-                }
-            }
-            return;
-        }
-
-        // A fase 2 é concluída em travel(), que conduz o macaco
-        // até o ponto de pouso seguro encontrado atrás dele.
-        if (leafClimbPhase == 2) {
-            setLeafMoving(true);
-            return;
+            leafWallPositionLocked = false;
+            setClimbingLeafWall(false);
+            setWalkingUnderLeaves(true);
+            setNoGravity(true);
         }
 
         if (support == null) {
@@ -1374,36 +1326,23 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 && !supportAheadFar;
 
         if (reachedEdge) {
-            // Mantém o rumo em que já caminhava e avança só 0,20 bloco.
-            // Não escolhe uma direção lateral nova ao tocar a borda.
-            Vec3 exit = forward;
-            double smallStepX = exit.x * 0.20;
-            double smallStepZ = exit.z * 0.20;
-            boolean forwardStepClear = hasClearance(smallStepX, 0, smallStepZ)
-                    && hasHeadClearance(smallStepX, 0, smallStepZ);
-            if (!forwardStepClear) {
-                exit = findClearCanopyExit();
-            }
-            if (exit.lengthSqr() > 0.001) {
-                leafDirection = exit.normalize();
-                leafClimbStartX = getX();
-                leafClimbStartZ = getZ();
-                leafClimbStartY = getY();
-                leafClimbTargetY = getCanopyWallTopY(exit);
-                edgeForwardRemaining = 0.20;
-                leavingCanopyEdge = true;
-                edgeExitAttempts = 0;
-                leafClimbPhase = 1;
-                leafWallPositionLocked = false;
-                setClimbingLeafWall(true);
-                setWalkingUnderLeaves(true);
-                setNoGravity(true);
+            // Na borda, continua pendurado. Procura outra direção com folhas
+            // conectadas; se não houver, fica parado sob a copa sem subir
+            // pela lateral e sem abandonar a árvore.
+            Vec3 alternate = findFreeCanopyDirection();
+            if (alternate.lengthSqr() > 0.001
+                    && alternate.normalize().dot(forward) < 0.95) {
+                leafDirection = alternate.normalize();
+                leafDirectionTimer = 18;
                 setLeafMoving(true);
-                return;
+            } else {
+                setLeafMoving(false);
+                leafDirectionTimer = 0;
+                leafNoRouteTicks = 0;
             }
-            // Chegou fisicamente à borda, mas não existe uma subida segura
-            // pela frente nem outra saída livre. Abandona esta árvore agora.
-            dropAndRetryTree();
+            setClimbingLeafWall(false);
+            setWalkingUnderLeaves(true);
+            setNoGravity(true);
             return;
         }
 
