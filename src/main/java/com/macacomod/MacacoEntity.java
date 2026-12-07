@@ -94,6 +94,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private int soundTimer = 200;
     private int leafDirectionTimer = 0;
     private Vec3 leafDirection = Vec3.ZERO;
+    // Pausas naturais durante a caminhada invertida: IDLE enquanto para, RUN enquanto anda.
+    private int canopyPauseTicks = 0;
+    private int canopyWalkTicks = 0;
+    private int canopyNextPauseAt = 100 + random.nextInt(101);
 
     // 0 = andando embaixo das folhas
     // 1 = subindo pela borda das folhas
@@ -1255,7 +1259,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             int supportedSteps = 1;
             // Exige uma faixa longa de folhas à frente: a IA escolhe caminhos
             // pelo interior da copa, mantendo aproximadamente um bloco de margem.
-            for (int sample = 2; sample <= 14; sample++) {
+            for (int sample = 2; sample <= 24; sample++) {
                 double dx = candidate.x * step * sample;
                 double dz = candidate.z * step * sample;
                 if (!hasCanopySupportAt(getX() + dx, getZ() + dz)
@@ -1274,9 +1278,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (nearbyPlayer != null && awayFromPlayer.lengthSqr() > 0.001) {
                 score += candidate.dot(awayFromPlayer) * 5.0;
             }
-            // Só escolhe caminhos com apoio nos 14 passos verificados.
-            // Se não houver essa margem, prefere parar em vez de chegar à borda.
-            if (supportedSteps < 14) continue;
+            // Só escolhe caminhos com apoio em todos os 24 passos verificados.
+            // Mantém uma margem ampla no interior da copa, longe das bordas.
+            if (supportedSteps < 24) continue;
 
             if (score > bestScore) {
                 bestScore = score;
@@ -1310,6 +1314,23 @@ public class MacacoEntity extends Animal implements GeoEntity {
             // andando nem permanecer suspenso. Solta a copa imediatamente:
             // dropAndRetryTree desativa noGravity e aplica velocidade para baixo.
             dropAndRetryTree();
+            return;
+        }
+
+        // Pausa ocasional sob a copa. Durante a pausa, MOVENDO_NAS_FOLHAS
+        // fica falso e o controlador escolhe IDLE; ao retomar, escolhe RUN.
+        if (canopyPauseTicks > 0) {
+            canopyPauseTicks--;
+            setLeafMoving(false);
+            setDeltaMovement(Vec3.ZERO);
+            return;
+        }
+        if (canopyWalkTicks >= canopyNextPauseAt) {
+            canopyWalkTicks = 0;
+            canopyNextPauseAt = 100 + random.nextInt(101);
+            canopyPauseTicks = 30 + random.nextInt(71);
+            setLeafMoving(false);
+            setDeltaMovement(Vec3.ZERO);
             return;
         }
         // Recalcula o rumo periodicamente para explorar a copa e procurar suas bordas.
@@ -1371,8 +1392,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (alternate.lengthSqr() > 0.001
                     && alternate.normalize().dot(forward) < 0.95) {
                 leafDirection = alternate.normalize();
-                leafDirectionTimer = 18;
-                setLeafMoving(true);
+                leafDirectionTimer = 1;
+                setLeafMoving(false);
             } else {
                 setLeafMoving(false);
                 leafDirectionTimer = 0;
@@ -1388,6 +1409,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 Math.atan2(-leafDirection.x, leafDirection.z) * 180.0 / Math.PI
         );
         turnSmoothly(yaw, 8.0F);
+        canopyWalkTicks++;
         setLeafMoving(true);
     }
 
