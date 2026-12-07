@@ -2,6 +2,9 @@ package com.macacomod;
 
 import com.geckolib.renderer.base.GeoRenderer;
 import com.geckolib.renderer.layer.builtin.BlockAndItemGeoLayer;
+import com.geckolib.cache.model.GeoBone;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
@@ -13,7 +16,7 @@ import java.util.List;
 public class MacacoStolenItemLayer
         extends BlockAndItemGeoLayer<MacacoEntity, Void, LivingEntityRenderState> {
 
-    private static final String BACK_BONE = "ItemNasCostas";
+    private static final String BACK_BONE = "Peito2";
 
     public MacacoStolenItemLayer(
             EntityRendererProvider.Context context,
@@ -49,6 +52,35 @@ public class MacacoStolenItemLayer
                 ItemDisplayContext.FIXED,
                 itemState
         ));
+    }
+
+    @Override
+    protected void submitItemStackRender(
+            PoseStack poseStack,
+            GeoBone bone,
+            ItemStackRenderState stackState,
+            ItemDisplayContext displayContext,
+            LivingEntityRenderState renderState,
+            SubmitNodeCollector renderTasks,
+            int packedLight
+    ) {
+        poseStack.pushPose();
+
+        // Peito2 fica na parte traseira do tronco nos três modelos.
+        poseStack.translate(0.0F, 0.0F, 0.18F);
+        poseStack.scale(0.35F, 0.35F, 0.35F);
+
+        super.submitItemStackRender(
+                poseStack,
+                bone,
+                stackState,
+                displayContext,
+                renderState,
+                renderTasks,
+                packedLight
+        );
+
+        poseStack.popPose();
     }
 
     @Override
