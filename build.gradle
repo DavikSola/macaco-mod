@@ -43,3 +43,18 @@ processResources {
         expand "version": project.version
     }
 }
+
+ 
+tasks.register('geometryTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.macacomod.collision.GeometryCheck'
+}
+
+tasks.named('test', Test) {
+    failOnNoDiscoveredTests = false
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('geometryTest')
+}
