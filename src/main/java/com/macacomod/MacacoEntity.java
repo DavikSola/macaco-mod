@@ -12,6 +12,7 @@ import com.geckolib.util.GeckoLibUtil;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.BiomeTags;
 import net.minecraft.core.particles.ItemParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
@@ -92,6 +93,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // Se decidir dormir enquanto estiver na copa, primeiro cai e só dorme no chão.
     private boolean sleepAfterFalling = false;
     private int soundTimer = 200;
+    // Item roubado: permanece com o macaco até ele ser atingido.
+    private ItemStack stolenItem = ItemStack.EMPTY;
+    private int stolenAtTick = -1;
     private int leafDirectionTimer = 0;
     private Vec3 leafDirection = Vec3.ZERO;
     // A IA pode parar na copa e decidir depois se volta a caminhar.
@@ -188,10 +192,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
     @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
-        this.goalSelector.addGoal(1, new TreeClimbGoal());
-        this.goalSelector.addGoal(2,
+        this.goalSelector.addGoal(1, new TheftGoal());
+        this.goalSelector.addGoal(2, new TreeClimbGoal());
+        this.goalSelector.addGoal(3,
                 new AvoidEntityGoal<>(this, Player.class, 8.0F, 1.25, 1.6));
-        this.goalSelector.addGoal(3, new WaterAvoidingRandomStrollGoal(this, 1.4));
+        this.goalSelector.addGoal(4, new WaterAvoidingRandomStrollGoal(this, 1.4));
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -1432,6 +1437,92 @@ public class MacacoEntity extends Animal implements GeoEntity {
         setLeafMoving(true);
     }
 
+    // Procura jogadores próximos na jungle. Não espera um tempo fixo:
+    // aproxima-se assim que detecta alguém e acelera se o jogador se mover.
+    private class TheftGoal extends Goal {
+        private Player target;
+
+        TheftGoal() {
+            setFlags(java.util.EnumSet.of(Goal.Flag.MOVE));
+        }
+
+        @Override
+        public boolean canUse() {
+            if (level().isClientSide() || sleepPhase != 0
+                    || !stolenItem.isEmpty() || isWalkingUnderLeaves()
+                    || autoClimbingTree || leafClimbPhase != 0) {
+                return false;
+            }
+
+            target = null;
+            double nearest = 8.0 * 8.0;
+            for (Player player : level().getEntitiesOfClass(
+                    Player.class, getBoundingBox().inflate(8.0))) {
+                if (!player.isAlive() || player.getAbilities().instabuild
+                        || player.isSpectator()
+                        || !level().getBiome(player.blockPosition()).is(BiomeTags.IS_JUNGLE)) {
+                    continue;
+                }
+                double distance = distanceToSqr(player);
+                if (distance < nearest) {
+                    nearest = distance;
+                    target = player;
+                }
+            }
+            return target != null;
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return target != null && target.isAlive() && stolenItem.isEmpty()
+                    && sleepPhase == 0 && !isWalkingUnderLeaves()
+                    && !autoClimbingTree && leafClimbPhase == 0
+                    && distanceToSqr(target) < 14.0 * 14.0;
+        }
+
+        @Override
+        public void start() {
+            getNavigation().moveTo(target, 1.35);
+        }
+
+        @Override
+        public void tick() {
+            if (target == null) return;
+
+            boolean playerMoving =
+                    target.getDeltaMovement().horizontalDistanceSqr() > 0.0009;
+            double speed = playerMoving ? 2.0 : 1.35;
+
+            getLookControl().setLookAt(target, 30.0F, 30.0F);
+            getNavigation().moveTo(target, speed);
+
+            if (distanceToSqr(target) <= 2.25) {
+                ItemStack inventoryStack = null;
+                for (int slot = 0; slot < target.getInventory().getContainerSize(); slot++) {
+                    ItemStack candidate = target.getInventory().getItem(slot);
+                    if (!candidate.isEmpty()) {
+                        inventoryStack = candidate;
+                        break;
+                    }
+                }
+
+                if (inventoryStack != null) {
+                    stolenItem = inventoryStack.copy();
+                    stolenItem.setCount(1);
+                    inventoryStack.shrink(1);
+                    stolenAtTick = tickCount;
+                    getNavigation().stop();
+                }
+            }
+        }
+
+        @Override
+        public void stop() {
+            target = null;
+            getNavigation().stop();
+        }
+    }
+
     private class TreeClimbGoal extends Goal {
         private BlockPos targetLog;
         private double targetX, targetZ;
@@ -2069,6 +2160,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
         updateSleep();
 
         if (!this.level().isClientSide()) {
+            // O primeiro golpe depois do roubo faz o macaco soltar o item.
+            if (!stolenItem.isEmpty() && stolenAtTick >= 0
+                    && tickCount > stolenAtTick && hurtTime > 0) {
+                spawnAtLocation(stolenItem.copy());
+                stolenItem = ItemStack.EMPTY;
+                stolenAtTick = -1;
+            }
             if (rejectedTreeTicks > 0) {
                 rejectedTreeTicks--;
                 if (rejectedTreeTicks == 0) {
