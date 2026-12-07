@@ -16,7 +16,7 @@ import java.util.List;
 public class MacacoStolenItemLayer
         extends BlockAndItemGeoLayer<MacacoEntity, Void, LivingEntityRenderState> {
 
-    private static final String BACK_BONE = "Peito2";
+    private static final String BACK_BONE = "Bocacima";
 
     public MacacoStolenItemLayer(
             EntityRendererProvider.Context context,
@@ -66,9 +66,9 @@ public class MacacoStolenItemLayer
     ) {
         poseStack.pushPose();
 
-        // Sobe o item para ficar apoiado no meio das costas, e não na região traseira inferior.
-        poseStack.translate(0.0F, 0.18F, 0.30F);
-        poseStack.scale(0.35F, 0.35F, 0.35F);
+        // Posiciona o item junto à boca, como se o macaco estivesse carregando-o nos dentes.
+        poseStack.translate(0.0F, 0.0F, -0.08F);
+        poseStack.scale(0.25F, 0.25F, 0.25F);
 
         super.submitItemStackRender(
                 poseStack,
