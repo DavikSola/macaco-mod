@@ -823,6 +823,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // Retorna true somente quando já está encostado no ponto de entrada.
     private boolean alignUnderCanopy(BlockPos support) {
         double targetX = support.getX() + 0.5;
+        // Ajuste visual pequeno: aproxima o modelo invertido da face inferior
+        // da folha sem colocar a hitbox dentro do bloco.
         double targetY = support.getY() - getBbHeight() - 0.001;
         double targetZ = support.getZ() + 0.5;
         double dx = targetX - getX();
@@ -1242,6 +1244,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (nearbyPlayer != null && awayFromPlayer.lengthSqr() > 0.001) {
                 score += candidate.dot(awayFromPlayer) * 5.0;
             }
+            // Só escolhe rotas com uma margem de segurança: precisa haver
+            // apoio por pelo menos três passos, para não conduzir o macaco
+            // até ficar com o corpo quase inteiro na beirada da copa.
+            if (supportedSteps < 3) continue;
+
             if (score > bestScore) {
                 bestScore = score;
                 best = candidate;
@@ -1326,9 +1333,15 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 && !supportAheadFar;
 
         if (reachedEdge) {
-            // Na borda, continua pendurado. Procura outra direção com folhas
-            // conectadas; se não houver, fica parado sob a copa sem subir
-            // pela lateral e sem abandonar a árvore.
+            // A IA pode decidir abandonar a copa e cair no chão.
+            // A chance é pequena por tick para não provocar quedas constantes.
+            if (random.nextInt(100) < 2) {
+                dropAndRetryTree();
+                return;
+            }
+
+            // Recuar antes da beirada: só aceita outra rota que tenha margem
+            // de apoio suficiente; se não houver, aguarda e reavalia.
             Vec3 alternate = findFreeCanopyDirection();
             if (alternate.lengthSqr() > 0.001
                     && alternate.normalize().dot(forward) < 0.95) {
