@@ -56,6 +56,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
             SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<ItemStack> STOLEN_ITEM_SYNC =
             SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.ITEM_STACK);
+    private static final EntityDataAccessor<Integer> COLLISION_POSE =
+            SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.INT);
 
     private static final RawAnimation IDLE =
             RawAnimation.begin().thenLoop("animation.macaco.idle");
@@ -166,6 +168,55 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // A hitbox do Minecraft é sempre retangular; estas medidas aproximam
     // melhor o contorno visível do corpo sem deixar uma caixa larga demais.
     private int lastHitboxMode = -1;
+    private int collisionPoseTicks;
+    private int collisionPoseId;
+
+    public int collisionPose() {
+        return this.entityData.get(COLLISION_POSE) >>> 24;
+    }
+
+    public int collisionPoseTicks() {
+        return this.entityData.get(COLLISION_POSE) & 0xffffff;
+    }
+
+    private void updateCollisionPose() {
+        if (this.level().isClientSide()) return;
+
+        int next;
+        if (sleepPhase != 0) {
+            next = sleepPhase + 2;
+        } else if (eatingParticleTicks > 0) {
+            next = 8;
+        } else if (leafClimbPhase == 1
+                || (isClimbingLeafWall() && !this.onClimbable())) {
+            next = 6;
+        } else if (leafClimbPhase == 2) {
+            next = 1;
+        } else if (isWalkingUnderLeaves()) {
+            next = isLeafMoving() ? 1 : 0;
+        } else if (this.onClimbable()) {
+            next = 7;
+        } else if (!this.onGround()) {
+            next = 2;
+        } else if (this.getNavigation().isInProgress()
+                || this.getDeltaMovement().horizontalDistanceSqr() > 0.0001) {
+            next = 1;
+        } else {
+            next = 0;
+        }
+
+        if (next != collisionPoseId) {
+            collisionPoseId = next;
+            collisionPoseTicks = 0;
+        } else if (collisionPoseTicks < 0xffffff) {
+            collisionPoseTicks++;
+        }
+
+        this.entityData.set(
+                COLLISION_POSE,
+                (collisionPoseId << 24) | collisionPoseTicks
+        );
+    }
 
     private int getHitboxMode() {
         if (sleepPhase != 0) return 1;
@@ -191,6 +242,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         builder.define(ESCALANDO_LATERAL, false);
         builder.define(SLEEP_PHASE_SYNC, 0);
         builder.define(STOLEN_ITEM_SYNC, ItemStack.EMPTY);
+        builder.define(COLLISION_POSE, 0);
     }
     @Override
     protected void registerGoals() {
@@ -2380,6 +2432,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             lastHitboxMode = hitboxMode;
         }
 
+        updateCollisionPose();
         updateMonkeySound();
 
         if (eatingParticleTicks <= 0) {
