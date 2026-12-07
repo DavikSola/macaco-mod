@@ -1147,6 +1147,70 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return new Vec3(Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
     }
 
+    // Escolhe qualquer direção realmente caminhável sobre a copa, sem obrigar
+    // o macaco a seguir um corredor ou uma rota até a borda.
+    private Vec3 findFreeCanopyDirection() {
+        int[][] directions = {
+            {1, 0}, {-1, 0}, {0, 1}, {0, -1},
+            {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
+        };
+        Vec3 current = leafDirection.lengthSqr() > 0.001
+                ? leafDirection.normalize() : new Vec3(0, 0, 1);
+        Player nearbyPlayer = level().getNearestPlayer(this, 8.0);
+        Vec3 awayFromPlayer = Vec3.ZERO;
+        if (nearbyPlayer != null) {
+            awayFromPlayer = new Vec3(
+                    getX() - nearbyPlayer.getX(), 0,
+                    getZ() - nearbyPlayer.getZ());
+            if (awayFromPlayer.lengthSqr() > 0.001) {
+                awayFromPlayer = awayFromPlayer.normalize();
+            }
+        }
+
+        Vec3 best = Vec3.ZERO;
+        double bestScore = -Double.MAX_VALUE;
+        double step = getMovementStep();
+
+        for (int[] d : directions) {
+            Vec3 candidate = new Vec3(d[0], 0, d[1]).normalize();
+            double firstX = candidate.x * step;
+            double firstZ = candidate.z * step;
+
+            // Só anda se houver apoio na próxima posição e espaço para o corpo.
+            if (!hasCanopySupportAt(getX() + firstX, getZ() + firstZ)
+                    || !hasClearance(firstX, 0, firstZ)
+                    || !hasHeadClearance(firstX, 0, firstZ)) {
+                continue;
+            }
+
+            int supportedSteps = 1;
+            for (int sample = 2; sample <= 5; sample++) {
+                double dx = candidate.x * step * sample;
+                double dz = candidate.z * step * sample;
+                if (!hasCanopySupportAt(getX() + dx, getZ() + dz)
+                        || !hasClearance(dx, 0, dz)
+                        || !hasHeadClearance(dx, 0, dz)) {
+                    break;
+                }
+                supportedSteps++;
+            }
+
+            // Favorece caminhos longos e variados. Se houver jogador perto,
+            // a direção que se afasta dele recebe prioridade.
+            double score = supportedSteps * 2.0
+                    + candidate.dot(current) * 0.25
+                    + random.nextDouble() * 0.35;
+            if (nearbyPlayer != null && awayFromPlayer.lengthSqr() > 0.001) {
+                score += candidate.dot(awayFromPlayer) * 5.0;
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
     private void updateLeafCrawling() {
         BlockPos support = getLeafSupportAbove();
 
@@ -1222,7 +1286,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         // Recalcula o rumo periodicamente para explorar a copa e procurar suas bordas.
         if (leafDirectionTimer > 0) leafDirectionTimer--;
         if (leafDirection.lengthSqr() < 0.001 || leafDirectionTimer <= 0) {
-            Vec3 nextDirection = findAdjacentLeafDirection(support);
+            Vec3 nextDirection = findFreeCanopyDirection();
 
             if (nextDirection.lengthSqr() > 0.001) {
                 leafDirection = nextDirection;
