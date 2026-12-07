@@ -453,7 +453,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
             {0.30, 0.16}, {0.30, -0.16},
             {-0.30, 0.16}, {-0.30, -0.16},
             {0.16, 0.30}, {-0.16, 0.30},
-            {0.16, -0.30}, {-0.16, -0.30}
+            {0.16, -0.30}, {-0.16, -0.30},
+            {0.38, 0}, {-0.38, 0}, {0, 0.38}, {0, -0.38},
+            {0.32, 0.32}, {0.32, -0.32},
+            {-0.32, 0.32}, {-0.32, -0.32}
         };
 
         // Verifica o bloco imediatamente acima e também o nível atual,
@@ -801,7 +804,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     double mx = targetX - getX();
                     double my = targetY - getY();
                     double mz = targetZ - getZ();
-                    if (Math.abs(mx) > 1.25 || Math.abs(mz) > 1.25
+                    if (Math.abs(mx) > 1.60 || Math.abs(mz) > 1.60
                             || Math.abs(my) > 1.60
                             || !hasClearance(mx, my, mz)) continue;
 
@@ -827,12 +830,16 @@ public class MacacoEntity extends Animal implements GeoEntity {
         double dz = targetZ - getZ();
         double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
 
-        if (distance <= 0.12) {
+        // Não considera a entrada concluída enquanto ainda existir uma
+        // folga perceptível entre os pés e a face inferior da folha.
+        if (distance <= 0.015) {
+            if (!hasClearance(dx, dy, dz)) return false;
+            setPos(targetX, targetY, targetZ);
             setDeltaMovement(Vec3.ZERO);
             return true;
         }
-        if (Math.abs(dx) > 1.25 || Math.abs(dy) > 1.60
-                || Math.abs(dz) > 1.25) {
+        if (Math.abs(dx) > 1.60 || Math.abs(dy) > 1.60
+                || Math.abs(dz) > 1.60) {
             return false;
         }
 
