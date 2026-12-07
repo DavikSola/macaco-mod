@@ -998,14 +998,14 @@ public class MacacoEntity extends Animal implements GeoEntity {
         BlockPos best = null;
         double bestScore = Double.MAX_VALUE;
 
-        for (double depth : new double[]{0.40, 0.60, 0.80}) {
-            for (double lateral : new double[]{-0.40, 0.0, 0.40}) {
-                // A busca acompanha toda a altura da parede; antes ela parava
-                // em +3 blocos e perdia a parede quando o macaco subia.
-                // Procura a parede até 32 blocos acima e aceita também a
-                // última folha isolada no topo. Exigir duas folhas empilhadas
-                // fazia a detecção perder a parede exatamente no seu final.
-                for (int dy = -2; dy <= 32; dy++) {
+        // A lateral da copa pode ficar quase encostada no corpo ou um
+        // pouco deslocada para os lados. A amostragem antiga era estreita
+        // demais e podia não encontrar a parede mesmo com folhas ao alcance.
+        for (double depth : new double[]{0.20, 0.35, 0.50, 0.70, 0.90}) {
+            for (double lateral : new double[]{-0.65, -0.35, 0.0, 0.35, 0.65}) {
+                // Varre a altura inteira da lateral e aceita a última folha
+                // da borda, sem exigir duas folhas empilhadas.
+                for (int dy = -3; dy <= 32; dy++) {
                     BlockPos candidate = BlockPos.containing(
                             getX() - dir.x * depth + side.x * lateral,
                             getY() + dy,
@@ -1022,8 +1022,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     // A continuidade é validada bloco a bloco durante a escalada;
                     // não é necessário que esse primeiro bloco tenha vizinhos.
 
-                    double score = Math.abs(depth - 0.60)
-                            + Math.abs(lateral) * 1.2 + Math.abs(dy) * 0.18;
+                    double score = Math.abs(depth - 0.45)
+                            + Math.abs(lateral) * 0.75 + Math.abs(dy) * 0.12;
                     if (score < bestScore) {
                         bestScore = score;
                         best = candidate;
