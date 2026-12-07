@@ -1595,7 +1595,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 if (inventoryStack != null) {
                     stolenItem = inventoryStack.copy();
                     stolenItem.setCount(1);
-                    this.entityData.set(STOLEN_ITEM_SYNC, stolenItem.copy());
+                    MacacoEntity.this.entityData.set(STOLEN_ITEM_SYNC, stolenItem.copy());
                     inventoryStack.shrink(1);
                     stolenAtTick = tickCount;
                     getNavigation().stop();
