@@ -22,6 +22,8 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.EntityDimensions;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -145,6 +147,24 @@ public class MacacoEntity extends Animal implements GeoEntity {
             Level level
     ) {
         super(entityType, level);
+    }
+
+    // O Minecraft usa uma caixa retangular; ela acompanha a pose geral do modelo.
+    private int lastHitboxMode = -1;
+
+    private int getHitboxMode() {
+        return sleepPhase != 0 ? 1 : 0;
+    }
+
+    @Override
+    public EntityDimensions getDimensions(Pose pose) {
+        if (getHitboxMode() == 1) {
+            // Deitado: hitbox mais baixa e um pouco mais larga.
+            return EntityDimensions.scalable(0.85F, 0.45F);
+        }
+
+        // Em pé, correndo, pulando, escalando e andando invertido.
+        return EntityDimensions.scalable(0.80F, 0.85F);
     }
 
     @Override
@@ -2081,6 +2101,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 (this.isWalkingUnderLeaves() || leafClimbPhase == 1
                         || leafClimbPhase == 2 || autoClimbingTree)
         );
+
+        // Atualiza a hitbox apenas quando muda entre pose normal e deitada.
+        int hitboxMode = getHitboxMode();
+        if (hitboxMode != lastHitboxMode) {
+            refreshDimensions();
+            lastHitboxMode = hitboxMode;
+        }
 
         updateMonkeySound();
 
