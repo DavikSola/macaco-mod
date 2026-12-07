@@ -57,7 +57,7 @@ public class MacacoRenderer
         if (underLeaves) {
             poseStack.translate(
                     0.0F,
-                    (state.boundingBoxHeight + 0.22F) / scale,
+                    (state.boundingBoxHeight + 0.60F) / scale,
                     0.0F
             );
             poseStack.rotateDegrees(Axis.ZP, 180.0F);
