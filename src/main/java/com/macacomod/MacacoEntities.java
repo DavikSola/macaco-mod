@@ -26,7 +26,7 @@ public final class MacacoEntities {
                 BuiltInRegistries.ENTITY_TYPE,
                 key,
                 EntityType.Builder.of(MacacoEntity::new, MobCategory.CREATURE)
-                        .sized(0.28F, 0.52F)
+                        .sized(0.80F, 0.85F)
                         .build(key)
         );
     }
