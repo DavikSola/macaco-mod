@@ -1979,7 +1979,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                             && alternate.dot(leafDirection.normalize()) < 0.995) {
                         leafDirection = alternate;
                         leafDirectionTimer = 12;
-                        setLeafMoving(true);
+                        // Ainda não se moveu: mantém IDLE até o próximo passo real.
+                        setLeafMoving(false);
                         this.setDeltaMovement(Vec3.ZERO);
                         return;
                     }
@@ -1991,8 +1992,23 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
                 if (hasClearance(movement.x, 0, movement.z)
                         && hasCanopySupportAt(nextX, nextZ)) {
-                    leafNoRouteTicks = 0;
+                    double beforeX = getX();
+                    double beforeZ = getZ();
                     this.move(MoverType.SELF, movement);
+                    double movedX = getX() - beforeX;
+                    double movedZ = getZ() - beforeZ;
+
+                    // Só mantém RUN quando houve deslocamento horizontal real.
+                    // Se a colisão bloquear o passo, troca para IDLE e procura
+                    // outra direção em vez de animar a corrida no mesmo lugar.
+                    if (movedX * movedX + movedZ * movedZ > 0.000001) {
+                        leafNoRouteTicks = 0;
+                        setLeafMoving(true);
+                    } else {
+                        setLeafMoving(false);
+                        leafDirectionTimer = 0;
+                        leafNoRouteTicks++;
+                    }
                 } else {
                     // Sem apoio à frente, para e reavalia a rota antes de avançar.
                     setLeafMoving(false);
