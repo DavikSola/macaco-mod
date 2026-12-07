@@ -823,7 +823,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // Retorna true somente quando já está encostado no ponto de entrada.
     private boolean alignUnderCanopy(BlockPos support) {
         double targetX = support.getX() + 0.5;
-        double targetY = support.getY() - getBbHeight() - 0.01;
+        double targetY = support.getY() - getBbHeight() - 0.001;
         double targetZ = support.getZ() + 0.5;
         double dx = targetX - getX();
         double dy = targetY - getY();
@@ -1072,7 +1072,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             BlockPos wall = findLeafWallAnchor(candidate);
             if (wall == null) continue;
 
-            double sideOffset = 0.5 + getBbWidth() * 0.5 + 0.18;
+            double sideOffset = 0.5 + getBbWidth() * 0.5 + 0.015;
             double targetX = wall.getX() + 0.5 + candidate.x * sideOffset;
             double targetZ = wall.getZ() + 0.5 + candidate.z * sideOffset;
             double correctionX = targetX - getX();
@@ -1478,11 +1478,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
             double dx = getX() - (best.getX()+0.5);
             double dz = getZ() - (best.getZ()+0.5);
             if (Math.abs(dx) >= Math.abs(dz)) {
-                targetX = best.getX()+0.5+(dx >= 0 ? 1.15 : -1.15);
+                targetX = best.getX()+0.5+(dx >= 0 ? 0.92 : -0.92);
                 targetZ = best.getZ()+0.5;
             } else {
                 targetX = best.getX()+0.5;
-                targetZ = best.getZ()+0.5+(dz >= 0 ? 1.15 : -1.15);
+                targetZ = best.getZ()+0.5+(dz >= 0 ? 0.92 : -0.92);
             }
             return true;
         }
@@ -1666,7 +1666,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             // e procura outra parede acessível em todas as direções.
             boolean currentRouteClear = false;
             if (wall != null) {
-                double testOffset = 0.5 + getBbWidth() * 0.5 + 0.18;
+                double testOffset = 0.5 + getBbWidth() * 0.5 + 0.015;
                 double testX = wall.getX() + 0.5 + outward.x * testOffset - getX();
                 double testZ = wall.getZ() + 0.5 + outward.z * testOffset - getZ();
                 double testLength = Math.sqrt(testX * testX + testZ * testZ);
@@ -1717,7 +1717,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 setYRot(backToWallYaw);
                 setYHeadRot(backToWallYaw);
                 setYBodyRot(backToWallYaw);
-                double sideOffset = 0.5 + getBbWidth() * 0.5 + 0.18;
+                double sideOffset = 0.5 + getBbWidth() * 0.5 + 0.015;
                 if (!leafWallPositionLocked) {
                     double wallX = wall.getX() + 0.5 + outward.x * sideOffset;
                     double wallZ = wall.getZ() + 0.5 + outward.z * sideOffset;
