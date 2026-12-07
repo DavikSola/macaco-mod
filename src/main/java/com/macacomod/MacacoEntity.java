@@ -1527,6 +1527,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
     private class TheftGoal extends Goal {
         private Player target;
+        private Player observedPlayer;
+        private Vec3 lastObservedPosition = Vec3.ZERO;
+        private Vec3 targetLastPosition = Vec3.ZERO;
+        private int stationaryTicks;
+        private int lastObservedTick;
 
         TheftGoal() {
             setFlags(java.util.EnumSet.of(Goal.Flag.MOVE));
@@ -1537,10 +1542,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (level().isClientSide() || sleepPhase != 0
                     || !stolenItem.isEmpty() || isWalkingUnderLeaves()
                     || autoClimbingTree || leafClimbPhase != 0) {
+                resetStationaryTimer();
                 return false;
             }
 
-            target = null;
+            Player nearestPlayer = null;
             double nearest = 8.0 * 8.0;
             for (Player player : level().getEntitiesOfClass(
                     Player.class, getBoundingBox().inflate(8.0))) {
@@ -1552,10 +1558,46 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 double distance = distanceToSqr(player);
                 if (distance < nearest) {
                     nearest = distance;
-                    target = player;
+                    nearestPlayer = player;
                 }
             }
-            return target != null;
+
+            if (nearestPlayer == null) {
+                resetStationaryTimer();
+                return false;
+            }
+
+            Vec3 currentPosition = nearestPlayer.position();
+            if (observedPlayer != nearestPlayer) {
+                observedPlayer = nearestPlayer;
+                lastObservedPosition = currentPosition;
+                stationaryTicks = 0;
+                lastObservedTick = tickCount;
+                return false;
+            }
+
+            double moved = currentPosition.distanceToSqr(lastObservedPosition);
+            if (moved > 0.0004) {
+                stationaryTicks = 0;
+            } else {
+                stationaryTicks += Math.max(1, tickCount - lastObservedTick);
+            }
+            lastObservedPosition = currentPosition;
+            lastObservedTick = tickCount;
+
+            if (stationaryTicks < 100) {
+                return false;
+            }
+
+            target = nearestPlayer;
+            return true;
+        }
+
+        private void resetStationaryTimer() {
+            observedPlayer = null;
+            stationaryTicks = 0;
+            lastObservedTick = tickCount;
+            target = null;
         }
 
         @Override
@@ -1563,11 +1605,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
             return target != null && target.isAlive() && stolenItem.isEmpty()
                     && sleepPhase == 0 && !isWalkingUnderLeaves()
                     && !autoClimbingTree && leafClimbPhase == 0
+                    && stationaryTicks >= 100
                     && distanceToSqr(target) < 14.0 * 14.0;
         }
 
         @Override
         public void start() {
+            targetLastPosition = target.position();
             getNavigation().moveTo(target, 1.35);
         }
 
@@ -1575,12 +1619,21 @@ public class MacacoEntity extends Animal implements GeoEntity {
         public void tick() {
             if (target == null) return;
 
-            boolean playerMoving =
-                    target.getDeltaMovement().horizontalDistanceSqr() > 0.0009;
-            double speed = playerMoving ? 2.0 : 1.35;
+            Vec3 currentPosition = target.position();
+            if (currentPosition.distanceToSqr(targetLastPosition) > 0.0004) {
+                // Se o jogador se mexer, o macaco desiste e volta a fugir.
+                stationaryTicks = 0;
+                observedPlayer = target;
+                lastObservedPosition = currentPosition;
+                lastObservedTick = tickCount;
+                target = null;
+                getNavigation().stop();
+                return;
+            }
+            targetLastPosition = currentPosition;
 
             getLookControl().setLookAt(target, 30.0F, 30.0F);
-            getNavigation().moveTo(target, speed);
+            getNavigation().moveTo(target, 1.35);
 
             if (distanceToSqr(target) <= 2.25) {
                 ItemStack inventoryStack = null;
