@@ -1558,7 +1558,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 leafClimbLastX = getX();
                 leafClimbLastY = getY();
                 leafClimbLastZ = getZ();
-                if (leafClimbStuckTicks >= 200) {
+                if (leafClimbStuckTicks >= 20) {
                     dropAndRetryTree();
                     return;
                 }
