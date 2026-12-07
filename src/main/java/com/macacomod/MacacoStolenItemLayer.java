@@ -66,8 +66,8 @@ public class MacacoStolenItemLayer
     ) {
         poseStack.pushPose();
 
-        // Peito2 fica na parte traseira do tronco nos três modelos.
-        poseStack.translate(0.0F, 0.0F, 0.18F);
+        // Sobe o item para ficar apoiado no meio das costas, e não na região traseira inferior.
+        poseStack.translate(0.0F, 0.18F, 0.30F);
         poseStack.scale(0.35F, 0.35F, 0.35F);
 
         super.submitItemStackRender(
