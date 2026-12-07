@@ -23,5 +23,8 @@
     "java": ">=25",
     "fabric-api": "*",
     "geckolib": "*"
-  }
+  },
+  "mixins": [
+    "macaco-hitboxes.mixins.json"
+  ]
 }
