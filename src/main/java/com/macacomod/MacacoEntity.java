@@ -1404,7 +1404,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             double bestDistance = 576.0;
             // Amplia a procura para árvores próximas, inclusive copas altas.
             for (BlockPos pos : BlockPos.betweenClosed(
-                    origin.offset(-16, -4, -16), origin.offset(16, 24, 16))) {
+                    origin.offset(-16, -4, -16), origin.offset(16, 48, 16))) {
                 if (!level().getBlockState(pos).is(BlockTags.LOGS)
                         || !isQualifiedTree(pos)) continue;
                 // Após falhar numa copa estreita, procura outra árvore em vez
@@ -1503,6 +1503,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
         if (sleepPhase != 0) {
             super.travel(travelVector);
             return;
+        }
+
+        // Ao perder contato com a madeira, encerra a pose de escalada do tronco.
+        // A animação volta ao controlador normal (IDLE quando estiver parado).
+        if (!autoClimbingTree && leafClimbPhase != 1
+                && getAdjacentLogDirection() == null) {
+            setClimbingLeafWall(false);
         }
 
         if (leafClimbPhase == 1) {
