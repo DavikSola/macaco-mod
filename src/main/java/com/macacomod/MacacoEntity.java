@@ -922,32 +922,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
     }
 
     private double getCanopyExitHeight(BlockPos support, Vec3 outward) {
-        // Mede a coluna do bloco que está à frente da borda. O macaco precisa
-        // alcançar o topo real dessa coluna, não subir uma altura fixa.
-        Vec3 direction = outward.lengthSqr() > 0.001
-                ? outward.normalize() : new Vec3(0, 0, 1);
-        BlockPos front = BlockPos.containing(
-                getX() + direction.x * 0.72,
-                getY(),
-                getZ() + direction.z * 0.72
-        );
-        int baseY = Math.min(support.getY(), front.getY());
-        int highestSolidY = baseY - 1;
-
-        // Conta somente blocos empilhados continuamente a partir da borda.
-        // Antes, a busca ignorava espaços vazios e encontrava folhas no teto
-        // da copa, fazendo o macaco tentar subir enquanto ainda estava por baixo.
-        // Ao encontrar o primeiro espaço vazio, encerra a medição da parede.
-        for (int dy = 0; dy <= 6; dy++) {
-            BlockPos check = new BlockPos(front.getX(), baseY + dy, front.getZ());
-            if (level().getBlockState(check)
-                    .getCollisionShape(level(), check).isEmpty()) {
-                break;
-            }
-            highestSolidY = Math.max(highestSolidY, check.getY());
-        }
-
-        return Math.max(getY() + 1.0, highestSolidY + 1.04);
+        // Usa a mesma medição da parede real, sem limite artificial de 6 blocos.
+        // Assim a subida considera a altura completa das folhas conectadas.
+        return getCanopyWallTopY(outward);
     }
 
     // Procura a parede numa área maior ao redor do macaco.
@@ -957,36 +934,54 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private double getCanopyWallTopY(Vec3 outward) {
         if (outward.lengthSqr() < 0.001) return getY() + 0.10;
 
-        // Usa a parede que a própria rotina de escalada detectou.
-        // Não procura a folha mais alta em um raio amplo: isso confundia
-        // folhas de outros galhos/colunas com a parede que o macaco toca.
         BlockPos anchor = findLeafWallAnchor(outward);
         if (anchor == null) return getY() + 0.10;
 
-        // Encontra a base da coluna vertical contínua que contém a âncora.
-        int bottomY = anchor.getY();
-        for (int i = 0; i < 32; i++) {
-            BlockPos below = new BlockPos(anchor.getX(), bottomY - 1, anchor.getZ());
-            var state = level().getBlockState(below);
-            if (!state.is(BlockTags.LEAVES) && !state.is(BlockTags.LOGS)) break;
-            bottomY--;
+        // A parede pode ser irregular: as folhas conectadas nem sempre ficam
+        // empilhadas no mesmo X/Z. Mede as colunas imediatamente ligadas à
+        // âncora, sem saltar espaços vazios e sem contar galhos distantes.
+        int highestConnectedY = anchor.getY();
+        boolean found = false;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (Math.abs(dx) + Math.abs(dz) > 1) continue;
+                int x = anchor.getX() + dx;
+                int z = anchor.getZ() + dz;
+
+                for (int seedOffset = -1; seedOffset <= 1; seedOffset++) {
+                    int seedY = anchor.getY() + seedOffset;
+                    BlockPos seed = new BlockPos(x, seedY, z);
+                    var seedState = level().getBlockState(seed);
+                    if (!seedState.is(BlockTags.LEAVES)
+                            && !seedState.is(BlockTags.LOGS)) continue;
+
+                    int bottomY = seedY;
+                    for (int i = 0; i < 32; i++) {
+                        BlockPos below = new BlockPos(x, bottomY - 1, z);
+                        var state = level().getBlockState(below);
+                        if (!state.is(BlockTags.LEAVES)
+                                && !state.is(BlockTags.LOGS)) break;
+                        bottomY--;
+                    }
+
+                    int topY = bottomY - 1;
+                    for (int i = 0; i < 32; i++) {
+                        BlockPos check = new BlockPos(x, bottomY + i, z);
+                        var state = level().getBlockState(check);
+                        if (!state.is(BlockTags.LEAVES)
+                                && !state.is(BlockTags.LOGS)) break;
+                        topY = check.getY();
+                    }
+                    if (topY >= seedY) {
+                        highestConnectedY = Math.max(highestConnectedY, topY);
+                        found = true;
+                    }
+                }
+            }
         }
 
-        // Conta somente blocos realmente empilhados, sem saltar espaços vazios.
-        int detectedLeaves = 0;
-        int topY = bottomY - 1;
-        for (int i = 0; i < 32; i++) {
-            BlockPos check = new BlockPos(anchor.getX(), bottomY + i, anchor.getZ());
-            var state = level().getBlockState(check);
-            if (!state.is(BlockTags.LEAVES) && !state.is(BlockTags.LOGS)) break;
-            topY = check.getY();
-            detectedLeaves++;
-        }
-
-        if (detectedLeaves == 0) return getY() + 0.10;
-
-        // O destino fica logo acima do último bloco contínuo detectado.
-        return Math.max(getY() + 0.10, topY + 1.02);
+        if (!found) return getY() + 0.10;
+        return Math.max(getY() + 0.10, highestConnectedY + 1.02);
     }
 
     // A subida pela lateral da copa só começa quando há pelo menos
@@ -1639,33 +1634,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             }
             BlockPos wall = findLeafWallAnchor(outward);
 
-            // Depois de subir mais de 2 blocos pela lateral, interrompe a
-            // escalada vertical e avança para a frente, para pousar no topo.
-            if (getY() - leafClimbStartY >= 2.3) {
-                setClimbingLeafWall(false);
-                if (findTopLandingBehind()) {
-                    leafClimbPhase = 2;
-                    setLeafMoving(true);
-                    this.setDeltaMovement(Vec3.ZERO);
-                    return;
-                }
-                // Sem apoio à frente, não fica suspenso: procura outra face
-                // escalável antes de desistir desta copa.
-                Vec3 alternate = findDynamicLeafWallDirection();
-                if (alternate.lengthSqr() > 0.001
-                        && Math.abs(leafDirection.normalize().dot(alternate.normalize())) < 0.90) {
-                    leafDirection = alternate.normalize();
-                    leafWallPositionLocked = false;
-                    leafClimbTargetY = getCanopyWallTopY(leafDirection);
-                    leafClimbStartY = getY();
-                    this.setDeltaMovement(Vec3.ZERO);
-                    return;
-                }
-                dropAndRetryTree();
-                return;
-            }
-
-            // A cada tick confirma novamente a parede e o espaço acima.
+            // A subida só termina quando alcança a altura calculada da parede.\n\n            // A cada tick confirma novamente a parede e o espaço acima.
             // Se alguém colocar/retirar um bloco, abandona a rota obstruída
             // e procura outra parede acessível em todas as direções.
             boolean currentRouteClear = false;
