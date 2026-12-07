@@ -2501,7 +2501,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             AnimatableManager.ControllerRegistrar controllers
     ) {
         controllers.add(
-                new AnimationController<>("macaco_controller", 4, state -> {
+                new AnimationController<>("macaco_controller", 0, state -> {
 
                     int currentSleepPhase = this.entityData.get(SLEEP_PHASE_SYNC);
                     if (currentSleepPhase == 1) {
