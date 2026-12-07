@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.macacomod.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "MacacoPickingMixin",
+    "MacacoContactMixin"
+  ],
+  "client": [
+    "client.MacacoDebugMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
