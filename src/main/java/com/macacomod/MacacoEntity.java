@@ -107,6 +107,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private double leafClimbStartY = 0;
     private boolean leavingCanopyEdge = false;
     private boolean autoClimbingTree = false;
+    // Direção travada durante toda a subida vertical no tronco.
+    private float treeClimbYaw = 0.0F;
     private int edgeExitAttempts = 0;
     // Evita alternar a pose por um único tick quando a detecção da copa falha.
     private int leafSupportGraceTicks = 0;
@@ -1497,10 +1499,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 setClimbingLeafWall(true);
                 Vec3 initialTrunkDirection = getAdjacentLogDirection();
                 if (initialTrunkDirection != null) {
-                    float fixedClimbYaw = (float)(Math.atan2(-initialTrunkDirection.x,
+                    treeClimbYaw = (float)(Math.atan2(-initialTrunkDirection.x,
                             initialTrunkDirection.z) * 180.0 / Math.PI);
-                    MacacoEntity.this.setYRot(fixedClimbYaw);
-                    MacacoEntity.this.setYHeadRot(fixedClimbYaw);
+                    MacacoEntity.this.setYRot(treeClimbYaw);
+                    MacacoEntity.this.setYHeadRot(treeClimbYaw);
+                    MacacoEntity.this.setYBodyRot(treeClimbYaw);
                 }
                 getNavigation().stop();
                 setNoGravity(true);
@@ -1836,6 +1839,12 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         if (autoClimbingTree) {
+            // Mantém corpo, cabeça e modelo apontados para a mesma direção
+            // durante todos os ticks da escalada: a IA não pode fazê-lo virar.
+            setYRot(treeClimbYaw);
+            setYHeadRot(treeClimbYaw);
+            setYBodyRot(treeClimbYaw);
+
             // A copa tem prioridade sobre a detecção lateral do tronco.
             // Isso impede que o macaco abandone a escalada antes de alcançar as folhas.
             BlockPos canopySupport = getY() + getBbHeight() >= activeTreeTopY + 0.95
