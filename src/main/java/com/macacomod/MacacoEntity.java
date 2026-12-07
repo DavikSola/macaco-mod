@@ -1579,11 +1579,6 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
     private class TheftGoal extends Goal {
         private Player target;
-        private Player observedPlayer;
-        private Vec3 lastObservedPosition = Vec3.ZERO;
-        private Vec3 targetLastPosition = Vec3.ZERO;
-        private int stationaryTicks;
-        private int lastObservedTick;
 
         TheftGoal() {
             setFlags(java.util.EnumSet.of(Goal.Flag.MOVE));
@@ -1594,7 +1589,6 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (level().isClientSide() || sleepPhase != 0
                     || !stolenItem.isEmpty()
                     || autoClimbingTree || leafClimbPhase != 0) {
-                resetStationaryTimer();
                 return false;
             }
 
@@ -1607,6 +1601,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         || !level().getBiome(player.blockPosition()).is(BiomeTags.IS_JUNGLE)) {
                     continue;
                 }
+
                 double distance = distanceToSqr(player);
                 if (distance < nearest) {
                     nearest = distance;
@@ -1614,60 +1609,23 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 }
             }
 
-            if (nearestPlayer == null) {
-                resetStationaryTimer();
-                return false;
-            }
-
-            Vec3 currentPosition = nearestPlayer.position();
-            if (observedPlayer != nearestPlayer) {
-                observedPlayer = nearestPlayer;
-                lastObservedPosition = currentPosition;
-                stationaryTicks = 0;
-                lastObservedTick = tickCount;
-                return false;
-            }
-
-            double moved = currentPosition.distanceToSqr(lastObservedPosition);
-            if (moved > 0.0004) {
-                stationaryTicks = 0;
-            } else {
-                stationaryTicks += Math.max(1, tickCount - lastObservedTick);
-            }
-            lastObservedPosition = currentPosition;
-            lastObservedTick = tickCount;
-
-            if (stationaryTicks < 40) {
-                return false;
-            }
-
             target = nearestPlayer;
-            return true;
-        }
-
-        private void resetStationaryTimer() {
-            observedPlayer = null;
-            stationaryTicks = 0;
-            lastObservedTick = tickCount;
-            target = null;
+            return target != null;
         }
 
         @Override
         public boolean canContinueToUse() {
             return target != null && target.isAlive() && stolenItem.isEmpty()
-                    && sleepPhase == 0 && !isWalkingUnderLeaves()
-                    && !autoClimbingTree && leafClimbPhase == 0
-                    && stationaryTicks >= 40
-                    && distanceToSqr(target) < 16.0 * 16.0;
+                    && sleepPhase == 0 && !autoClimbingTree
+                    && leafClimbPhase == 0
+                    && distanceToSqr(target) < 20.0 * 20.0
+                    && level().getBiome(target.blockPosition()).is(BiomeTags.IS_JUNGLE);
         }
 
         @Override
         public void start() {
-            targetLastPosition = target.position();
+            if (target == null) return;
 
-            // Se o jogador ficou parado por 5 segundos enquanto o macaco
-            // estava pendurado na copa, ele solta as folhas e cai para tentar
-            // chegar ao jogador. A gravidade volta imediatamente.
             if (isWalkingUnderLeaves()) {
                 setWalkingUnderLeaves(false);
                 setLeafMoving(false);
@@ -1680,28 +1638,15 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 setDeltaMovement(0.0, -0.22, 0.0);
             }
 
-            getNavigation().moveTo(target, 1.5);
+            getNavigation().moveTo(target, 1.65);
         }
 
         @Override
         public void tick() {
-            if (target == null) return;
-
-            Vec3 currentPosition = target.position();
-            if (currentPosition.distanceToSqr(targetLastPosition) > 0.0004) {
-                // Se o jogador se mexer, o macaco desiste e volta a fugir.
-                stationaryTicks = 0;
-                observedPlayer = target;
-                lastObservedPosition = currentPosition;
-                lastObservedTick = tickCount;
-                target = null;
-                getNavigation().stop();
-                return;
-            }
-            targetLastPosition = currentPosition;
+            if (target == null || !target.isAlive()) return;
 
             getLookControl().setLookAt(target, 30.0F, 30.0F);
-            getNavigation().moveTo(target, 1.35);
+            getNavigation().moveTo(target, 1.65);
 
             if (distanceToSqr(target) <= 2.25) {
                 ItemStack inventoryStack = null;
