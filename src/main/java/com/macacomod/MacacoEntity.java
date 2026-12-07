@@ -54,6 +54,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
             SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Integer> SLEEP_PHASE_SYNC =
             SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<ItemStack> STOLEN_ITEM_SYNC =
+            SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.ITEM_STACK);
 
     private static final RawAnimation IDLE =
             RawAnimation.begin().thenLoop("animation.macaco.idle");
@@ -188,6 +190,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         builder.define(MOVENDO_NAS_FOLHAS, false);
         builder.define(ESCALANDO_LATERAL, false);
         builder.define(SLEEP_PHASE_SYNC, 0);
+        builder.define(STOLEN_ITEM_SYNC, ItemStack.EMPTY);
     }
     @Override
     protected void registerGoals() {
@@ -222,6 +225,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
         BlockPos supportPos = BlockPos.containing(getX(), getY() - 0.06, getZ());
         return !level().getBlockState(supportPos)
                 .getCollisionShape(level(), supportPos).isEmpty();
+    }
+
+    public ItemStack getStolenItemForRender() {
+        return this.entityData.get(STOLEN_ITEM_SYNC);
     }
 
     private void setSleepPhase(int phase) {
@@ -1588,6 +1595,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 if (inventoryStack != null) {
                     stolenItem = inventoryStack.copy();
                     stolenItem.setCount(1);
+                    this.entityData.set(STOLEN_ITEM_SYNC, stolenItem.copy());
                     inventoryStack.shrink(1);
                     stolenAtTick = tickCount;
                     getNavigation().stop();
@@ -2246,6 +2254,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     spawnAtLocation(serverLevel, stolenItem.copy());
                 }
                 stolenItem = ItemStack.EMPTY;
+                this.entityData.set(STOLEN_ITEM_SYNC, ItemStack.EMPTY);
                 stolenAtTick = -1;
             }
             if (rejectedTreeTicks > 0) {
