@@ -1540,7 +1540,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         @Override
         public boolean canUse() {
             if (level().isClientSide() || sleepPhase != 0
-                    || !stolenItem.isEmpty() || isWalkingUnderLeaves()
+                    || !stolenItem.isEmpty()
                     || autoClimbingTree || leafClimbPhase != 0) {
                 resetStationaryTimer();
                 return false;
@@ -1612,6 +1612,22 @@ public class MacacoEntity extends Animal implements GeoEntity {
         @Override
         public void start() {
             targetLastPosition = target.position();
+
+            // Se o jogador ficou parado por 5 segundos enquanto o macaco
+            // estava pendurado na copa, ele solta as folhas e cai para tentar
+            // chegar ao jogador. A gravidade volta imediatamente.
+            if (isWalkingUnderLeaves()) {
+                setWalkingUnderLeaves(false);
+                setLeafMoving(false);
+                canopyPaused = false;
+                canopyDecisionTicks = 0;
+                leafDirection = Vec3.ZERO;
+                leafDirectionTimer = 0;
+                leafSupportGraceTicks = 0;
+                setNoGravity(false);
+                setDeltaMovement(0.0, -0.22, 0.0);
+            }
+
             getNavigation().moveTo(target, 1.35);
         }
 
