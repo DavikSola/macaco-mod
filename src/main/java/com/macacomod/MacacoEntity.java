@@ -1434,10 +1434,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         double verticalDistance = Math.abs(y - origin.getY());
                         double score = horizontalDistance
                                 + verticalDistance * verticalDistance * 0.04;
-                        if (score > 0.50 && score < bestDistance) {
+                        if (score > 0.01 && score < bestDistance) {
                             bestDistance = score;
                             best = pos.immutable();
                         }
+                        // A primeira madeira qualificada dessa coluna já
+                        // identifica o tronco; evita reexaminar cada bloco dele.
+                        break;
                     }
                 }
             }
