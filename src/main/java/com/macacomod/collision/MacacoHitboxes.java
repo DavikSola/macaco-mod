@@ -206,9 +206,11 @@ public final class MacacoHitboxes {
 
     public static List<Volume> volumes(MacacoEntity entity) {
         Map<String, Bone> bones;
-        if (entity.isSleepingForTexture()) {
+        int pose = entity.collisionPose();
+        if (entity.isSleepingForTexture() || (pose >= 3 && pose <= 5)) {
             bones = SLEEP_BONES;
-        } else if (entity.isClimbingLeafWall() || entity.onClimbable()) {
+        } else if (entity.isClimbingLeafWall() || entity.onClimbable()
+                || pose == 6 || pose == 7) {
             bones = CLIMB_BONES;
         } else {
             bones = NORMAL_BONES;
