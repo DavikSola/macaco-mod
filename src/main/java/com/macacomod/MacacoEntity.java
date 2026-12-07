@@ -939,7 +939,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
         // a escalada antes de o macaco alcançar o topo real da copa.
         for (double depth : new double[]{0.40, 0.60, 0.80}) {
             for (double lateral : new double[]{-0.40, 0.0, 0.40}) {
-                for (int dy = -2; dy <= 20; dy++) {
+                // A busca vertical ampliada encontra o topo real mesmo
+                // em copas altas ou com folhas irregulares.
+                for (int dy = -2; dy <= 32; dy++) {
                     BlockPos candidate = BlockPos.containing(
                             getX() - dir.x * depth + side.x * lateral,
                             getY() + dy,
@@ -981,7 +983,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
             for (double lateral : new double[]{-0.40, 0.0, 0.40}) {
                 // A busca acompanha toda a altura da parede; antes ela parava
                 // em +3 blocos e perdia a parede quando o macaco subia.
-                for (int dy = -2; dy <= 12; dy++) {
+                // Procura a parede até 32 blocos acima e aceita também a
+                // última folha isolada no topo. Exigir duas folhas empilhadas
+                // fazia a detecção perder a parede exatamente no seu final.
+                for (int dy = -2; dy <= 32; dy++) {
                     BlockPos candidate = BlockPos.containing(
                             getX() - dir.x * depth + side.x * lateral,
                             getY() + dy,
@@ -991,8 +996,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     boolean leafWall = state.is(BlockTags.LEAVES);
                     boolean logWall = state.is(BlockTags.LOGS);
                     if ((!leafWall && !logWall)
-                            || !isHighEnoughCanopyLeaf(candidate)
-                            || (leafWall && !hasTwoVerticalLeafBlocks(candidate))) {
+                            || !isHighEnoughCanopyLeaf(candidate)) {
                         continue;
                     }
                     // Na borda, até uma única folha pode iniciar a subida.
