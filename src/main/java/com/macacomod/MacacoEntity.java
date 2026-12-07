@@ -1599,9 +1599,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
             }
 
             Player nearestPlayer = null;
-            double nearest = 8.0 * 8.0;
+            double nearest = 12.0 * 12.0;
             for (Player player : level().getEntitiesOfClass(
-                    Player.class, getBoundingBox().inflate(8.0))) {
+                    Player.class, getBoundingBox().inflate(12.0))) {
                 if (!player.isAlive() || player.getAbilities().instabuild
                         || player.isSpectator()
                         || !level().getBiome(player.blockPosition()).is(BiomeTags.IS_JUNGLE)) {
@@ -1637,7 +1637,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             lastObservedPosition = currentPosition;
             lastObservedTick = tickCount;
 
-            if (stationaryTicks < 100) {
+            if (stationaryTicks < 40) {
                 return false;
             }
 
@@ -1657,8 +1657,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
             return target != null && target.isAlive() && stolenItem.isEmpty()
                     && sleepPhase == 0 && !isWalkingUnderLeaves()
                     && !autoClimbingTree && leafClimbPhase == 0
-                    && stationaryTicks >= 100
-                    && distanceToSqr(target) < 14.0 * 14.0;
+                    && stationaryTicks >= 40
+                    && distanceToSqr(target) < 16.0 * 16.0;
         }
 
         @Override
@@ -1680,7 +1680,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 setDeltaMovement(0.0, -0.22, 0.0);
             }
 
-            getNavigation().moveTo(target, 1.35);
+            getNavigation().moveTo(target, 1.5);
         }
 
         @Override
