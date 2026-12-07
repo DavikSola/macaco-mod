@@ -249,13 +249,24 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     && !isWalkingUnderLeaves() && !onClimbable();
 
             if (sleepPhase == 0 && night && safeToSleep && !sleepFinishedThisNight) {
-                if (sleepAfterFalling || sleepStartDelay < 0) {
+                if (sleepAfterFalling) {
+                    // A decisão já foi tomada na copa: ao tocar o chão, deita.
                     sleepAfterFalling = false;
                     setSleepPhase(1);
                     sleepAnimationTicks = 0;
                     sleepStartDelay = -1;
-                } else if (sleepStartDelay > 0) {
-                    sleepStartDelay--;
+                } else {
+                    // No chão, mantém o atraso aleatório normal antes de dormir.
+                    if (sleepStartDelay < 0) {
+                        sleepStartDelay = this.random.nextInt(201);
+                    }
+                    if (sleepStartDelay > 0) {
+                        sleepStartDelay--;
+                    } else {
+                        setSleepPhase(1);
+                        sleepAnimationTicks = 0;
+                        sleepStartDelay = -1;
+                    }
                 }
             } else if (sleepPhase == 0 && !sleepAfterFalling
                     && !isWalkingUnderLeaves()) {
