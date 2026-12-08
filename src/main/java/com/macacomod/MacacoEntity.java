@@ -1938,7 +1938,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     30.0F, 30.0F);
             if (--repathTicks <= 0 || !getNavigation().isInProgress()) {
                 getNavigation().moveTo(targetX,
-                        targetLog != null ? targetLog.getY() : getY(), targetZ, 0.85);
+                        targetLog != null ? targetLog.getY() : getY(), targetZ, 1.8);
                 repathTicks = 4;
             }
         }
