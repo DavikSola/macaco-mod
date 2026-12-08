@@ -96,6 +96,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private boolean sleepFinishedThisNight = false;
     // Se decidir dormir enquanto estiver na copa, primeiro cai e só dorme no chão.
     private boolean sleepAfterFalling = false;
+    // Impede que o detector de folhas religue a suspensão enquanto cai da copa.
+    private boolean fallingFromCanopy = false;
     private int soundTimer = 200;
     // Item roubado: permanece com o macaco até ele ser atingido.
     private ItemStack stolenItem = ItemStack.EMPTY;
@@ -971,6 +973,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // Abandona uma borda sem saída. A gravidade leva o macaco para baixo;
     // depois a IA pode procurar outra árvore ou outro lado da mesma copa.
     private void dropAndRetryTree() {
+        if (isWalkingUnderLeaves() || leafClimbPhase != 0 || autoClimbingTree) {
+            fallingFromCanopy = true;
+        }
         leafClimbPhase = 0;
         leafClimbStuckTicks = 0;
         leafClimbLastX = Double.NaN;
@@ -1483,22 +1488,20 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         || !supportAheadFar);
 
         if (reachedEdge) {
-            // Ao detectar falta de folhas à frente, interrompe o avanço.
-            // Só muda para outra direção se ela tiver uma faixa longa de apoio.
+            // Na beirada, tenta primeiro uma rota segura pela copa.
+            // Se não existir outra faixa de folhas, solta o apoio e cai.
             Vec3 alternate = findFreeCanopyDirection();
             if (alternate.lengthSqr() > 0.001
                     && alternate.normalize().dot(forward) < 0.95) {
                 leafDirection = alternate.normalize();
                 leafDirectionTimer = 1;
                 setLeafMoving(false);
+                setClimbingLeafWall(false);
+                setWalkingUnderLeaves(true);
+                setNoGravity(true);
             } else {
-                setLeafMoving(false);
-                leafDirectionTimer = 0;
-                leafNoRouteTicks = 0;
+                dropAndRetryTree();
             }
-            setClimbingLeafWall(false);
-            setWalkingUnderLeaves(true);
-            setNoGravity(true);
             return;
         }
 
@@ -2605,7 +2608,12 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (leafClimbPhase == 0) {
                 // Durante a descida para dormir, ignora folhas acima da cabeça.
                 // Isso impede que o detector religue a pose invertida e a gravidade zero.
-                boolean hasLeafSupport = !sleepAfterFalling
+                if (fallingFromCanopy && onGround()) {
+                    fallingFromCanopy = false;
+                    leafSupportGraceTicks = 0;
+                }
+
+                boolean hasLeafSupport = !sleepAfterFalling && !fallingFromCanopy
                         && getLeafSupportAbove() != null;
                 if (hasLeafSupport) {
                     leafSupportGraceTicks = 6;
@@ -2615,7 +2623,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
                 // Mantém a pose invertida por alguns ticks durante pequenas falhas
                 // de detecção, evitando tremedeira ao passar entre folhas.
-                boolean underLeaves = !sleepAfterFalling && (hasLeafSupport
+                boolean underLeaves = !sleepAfterFalling && !fallingFromCanopy && (hasLeafSupport
                         || (isWalkingUnderLeaves()
                                 && (sleepPhase != 0
                                         || leafSupportGraceTicks > 0
