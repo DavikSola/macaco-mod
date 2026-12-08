@@ -1895,7 +1895,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         public void start() {
             repathTicks = 0;
             getNavigation().moveTo(targetX,
-                    targetLog != null ? targetLog.getY() : getY(), targetZ, 1.25);
+                    targetLog != null ? targetLog.getY() : getY(), targetZ, 0.85);
         }
 
         @Override
@@ -1907,7 +1907,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     30.0F, 30.0F);
             if (--repathTicks <= 0 || !getNavigation().isInProgress()) {
                 getNavigation().moveTo(targetX,
-                        targetLog != null ? targetLog.getY() : getY(), targetZ, 1.25);
+                        targetLog != null ? targetLog.getY() : getY(), targetZ, 0.85);
                 repathTicks = 4;
             }
         }
