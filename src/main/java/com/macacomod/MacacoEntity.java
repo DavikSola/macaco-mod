@@ -1680,7 +1680,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         @Override
         public boolean canContinueToUse() {
-            return target != null && target.isAlive() && stolenItem.isEmpty()
+            // Interrompe a perseguição imediatamente se a hotbar do jogador
+            // ficar vazia enquanto o macaco já estiver indo até ele.
+            return target != null && target.isAlive()
+                    && !hasEmptyHotbar(target)
+                    && stolenItem.isEmpty()
                     && !completedTheft && sleepPhase == 0
                     && distanceToSqr(target) < 32.0 * 32.0;
         }
