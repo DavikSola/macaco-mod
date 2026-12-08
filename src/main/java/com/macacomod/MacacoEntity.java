@@ -1764,9 +1764,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
             BlockPos best = null;
             double bestScore = Double.MAX_VALUE;
 
-            // Procura uma árvore próxima com pelo menos quatro troncos verticais.
-            for (int dx = -32; dx <= 32; dx++) {
-                for (int dz = -32; dz <= 32; dz++) {
+            // Usa o mesmo alcance da TreeClimbGoal para garantir que a árvore
+            // escolhida para a fuga também possa ser encontrada para a escalada.
+            for (int dx = -16; dx <= 16; dx++) {
+                for (int dz = -16; dz <= 16; dz++) {
                     int x = origin.getX() + dx;
                     int z = origin.getZ() + dz;
                     for (int y = Math.max(level().getMinY(), origin.getY() - 4);
@@ -1774,6 +1775,15 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         BlockPos base = new BlockPos(x, y, z);
                         if (!level().getBlockState(base).is(BlockTags.LOGS)) continue;
                         if (level().getBlockState(base.below()).is(BlockTags.LOGS)) continue;
+
+                        // Se esta árvore já falhou na escalada, procura outra
+                        // durante o período de rejeição definido pela tentativa anterior.
+                        if (rejectedTreeTicks > 0
+                                && rejectedTreeX != Integer.MIN_VALUE
+                                && Math.abs(base.getX() - rejectedTreeX) <= 4
+                                && Math.abs(base.getZ() - rejectedTreeZ) <= 4) {
+                            continue;
+                        }
 
                         int height = 1;
                         while (height < 4 && level().getBlockState(base.above(height))
@@ -1926,7 +1936,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
                         // Após falhar numa copa estreita, procura outra árvore
                         // em vez de voltar imediatamente ao mesmo tronco.
-                        if (rejectedTreeX != Integer.MIN_VALUE
+                        if (rejectedTreeTicks > 0
+                                && rejectedTreeX != Integer.MIN_VALUE
                                 && Math.abs(pos.getX() - rejectedTreeX) <= 4
                                 && Math.abs(pos.getZ() - rejectedTreeZ) <= 4) {
                             continue;
