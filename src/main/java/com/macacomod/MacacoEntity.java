@@ -1590,9 +1590,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         @Override
         public boolean canUse() {
-            if (level().isClientSide() || sleepPhase != 0
-                    || !stolenItem.isEmpty()
-                    || autoClimbingTree || leafClimbPhase != 0) {
+            if (level().isClientSide() || sleepPhase != 0 || !stolenItem.isEmpty()) {
                 resetStationaryDetection();
                 return false;
             }
@@ -1602,8 +1600,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             for (Player player : level().getEntitiesOfClass(
                     Player.class, getBoundingBox().inflate(24.0))) {
                 if (!player.isAlive() || player.getAbilities().instabuild
-                        || player.isSpectator()
-                        || !level().getBiome(player.blockPosition()).is(BiomeTags.IS_JUNGLE)) {
+                        || player.isSpectator()) {
                     continue;
                 }
 
@@ -1661,30 +1658,30 @@ public class MacacoEntity extends Animal implements GeoEntity {
         @Override
         public boolean canContinueToUse() {
             return target != null && target.isAlive() && stolenItem.isEmpty()
-                    && sleepPhase == 0 && !autoClimbingTree
-                    && leafClimbPhase == 0
-                    && distanceToSqr(target) < 32.0 * 32.0
-                    && level().getBiome(target.blockPosition()).is(BiomeTags.IS_JUNGLE);
+                    && sleepPhase == 0
+                    && distanceToSqr(target) < 32.0 * 32.0;
         }
 
         @Override
         public void start() {
             if (target == null) return;
 
-            if (isWalkingUnderLeaves()) {
-                setWalkingUnderLeaves(false);
-                setLeafMoving(false);
-                canopyPaused = false;
-                canopyDecisionTicks = 0;
-                leafDirection = Vec3.ZERO;
-                leafDirectionTimer = 0;
-                leafSupportGraceTicks = 0;
-                setNoGravity(false);
-                setDeltaMovement(0.0, -0.22, 0.0);
-            }
+            // Interrompe a atividade na árvore para priorizar a aproximação do jogador.
+            autoClimbingTree = false;
+            leafClimbPhase = 0;
+            setClimbingLeafWall(false);
+            setWalkingUnderLeaves(false);
+            setLeafMoving(false);
+            canopyPaused = false;
+            canopyDecisionTicks = 0;
+            leafDirection = Vec3.ZERO;
+            leafDirectionTimer = 0;
+            leafSupportGraceTicks = 0;
+            setNoGravity(false);
+            setDeltaMovement(0.0, -0.22, 0.0);
 
             getNavigation().moveTo(target, 1.8);
-            repathTicks = 10;
+            repathTicks = 0;
         }
 
         @Override
@@ -1694,26 +1691,22 @@ public class MacacoEntity extends Animal implements GeoEntity {
             getLookControl().setLookAt(target, 30.0F, 30.0F);
             if (--repathTicks <= 0 || !getNavigation().isInProgress()) {
                 getNavigation().moveTo(target, 1.8);
-                repathTicks = 10;
+                repathTicks = 5;
             }
 
-            if (distanceToSqr(target) <= 2.25) {
-                ItemStack inventoryStack = null;
-                for (int slot = 0; slot < target.getInventory().getContainerSize(); slot++) {
+            if (distanceToSqr(target) <= 6.25) {
+                // Rouba somente um item dos nove espaços da hotbar.
+                for (int slot = 0; slot < 9; slot++) {
                     ItemStack candidate = target.getInventory().getItem(slot);
-                    if (!candidate.isEmpty()) {
-                        inventoryStack = candidate;
-                        break;
-                    }
-                }
+                    if (candidate.isEmpty()) continue;
 
-                if (inventoryStack != null) {
-                    stolenItem = inventoryStack.copy();
+                    stolenItem = candidate.copy();
                     stolenItem.setCount(1);
                     MacacoEntity.this.entityData.set(STOLEN_ITEM_SYNC, stolenItem.copy());
-                    inventoryStack.shrink(1);
+                    candidate.shrink(1);
                     stolenAtTick = tickCount;
                     getNavigation().stop();
+                    break;
                 }
             }
         }
