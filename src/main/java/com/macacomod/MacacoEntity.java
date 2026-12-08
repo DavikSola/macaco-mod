@@ -55,6 +55,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
             SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<ItemStack> STOLEN_ITEM_SYNC =
             SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.ITEM_STACK);
+    private static final EntityDataAccessor<ItemStack> EATING_ITEM_SYNC =
+            SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.ITEM_STACK);
     private static final EntityDataAccessor<Integer> COLLISION_POSE =
             SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.INT);
 
@@ -241,6 +243,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         builder.define(ESCALANDO_LATERAL, false);
         builder.define(SLEEP_PHASE_SYNC, 0);
         builder.define(STOLEN_ITEM_SYNC, ItemStack.EMPTY);
+        builder.define(EATING_ITEM_SYNC, new ItemStack(Items.COCOA_BEANS));
         builder.define(COLLISION_POSE, 0);
     }
     @Override
@@ -279,6 +282,23 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
     public ItemStack getStolenItemForRender() {
         return this.entityData.get(STOLEN_ITEM_SYNC);
+    }
+
+    private boolean isFruit(ItemStack stack) {
+        return stack.is(Items.COCOA_BEANS)
+                || stack.is(Items.APPLE)
+                || stack.is(Items.GOLDEN_APPLE)
+                || stack.is(Items.ENCHANTED_GOLDEN_APPLE)
+                || stack.is(Items.MELON_SLICE)
+                || stack.is(Items.SWEET_BERRIES)
+                || stack.is(Items.GLOW_BERRIES)
+                || stack.is(Items.CHORUS_FRUIT);
+    }
+
+    private void startEating(ItemStack food) {
+        eatingParticleTicks = 90;
+        crumbTimer = 0;
+        this.entityData.set(EATING_ITEM_SYNC, food.copyWithCount(1));
     }
 
     private void setSleepPhase(int phase) {
@@ -1721,12 +1741,12 @@ public class MacacoEntity extends Animal implements GeoEntity {
             }
 
             if (distanceToSqr(target) <= 6.25) {
-                // Procura primeiro sementes de cacau na hotbar (slots 0 a 8).
-                // Se não houver, rouba o primeiro item disponível normalmente.
+                // Se houver fruta na hotbar, prioriza a fruta para comer.
+                // Caso contrário, rouba o primeiro item disponível normalmente.
                 int selectedSlot = -1;
                 for (int slot = 0; slot < 9; slot++) {
                     ItemStack candidate = target.getInventory().getItem(slot);
-                    if (!candidate.isEmpty() && candidate.is(Items.COCOA_BEANS)) {
+                    if (!candidate.isEmpty() && isFruit(candidate)) {
                         selectedSlot = slot;
                         break;
                     }
@@ -1746,10 +1766,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     completedTheft = true;
                     getNavigation().stop();
 
-                    if (candidate.is(Items.COCOA_BEANS)) {
-                        // O macaco come a semente roubada e não foge com ela.
-                        eatingParticleTicks = 90;
-                        crumbTimer = 0;
+                    if (isFruit(candidate)) {
+                        // O macaco come qualquer fruta roubada e não foge com ela.
+                        startEating(candidate);
                     } else {
                         stolenItem = candidate.copy();
                         stolenItem.setCount(1);
@@ -2543,18 +2562,16 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         ItemStack stack = player.getItemInHand(hand);
 
-        if (stack.is(Items.COCOA_BEANS)
-                && eatingParticleTicks <= 0) {
-
-            eatingParticleTicks = 90;
-            crumbTimer = 0;
-
+        if (isFruit(stack) && eatingParticleTicks <= 0) {
             if (!this.level().isClientSide()) {
                 if (!player.getAbilities().instabuild) {
                     stack.shrink(1);
                 }
+                startEating(stack);
+            } else {
+                eatingParticleTicks = 90;
+                crumbTimer = 0;
             }
-
             return InteractionResult.SUCCESS;
         }
 
@@ -2654,7 +2671,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             ItemParticleOption particle =
                     new ItemParticleOption(
                             ParticleTypes.ITEM,
-                            Items.COCOA_BEANS
+                            this.entityData.get(EATING_ITEM_SYNC).getItem()
                     );
 
             double yaw = this.getYRot() * Math.PI / 180.0;
