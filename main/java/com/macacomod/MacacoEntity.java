@@ -169,24 +169,35 @@ public class MacacoEntity extends Animal implements GeoEntity {
             return;
         }
 
-        if (this.distanceToSqr(targetFood) <= 2.25) {
+        // Consome a fruta quando chega perto o suficiente.
+        if (this.distanceToSqr(targetFood) <= 3.24
+                || this.getBoundingBox().inflate(0.35)
+                        .intersects(targetFood.getBoundingBox())) {
             ItemStack food = targetFood.getItem();
-            ItemStack eaten = food.copyWithCount(1);
-            food.shrink(1);
 
-            if (food.isEmpty()) {
-                targetFood.discard();
+            if (!food.isEmpty()) {
+                ItemStack eaten = food.copyWithCount(1);
+                food.shrink(1);
+
+                if (food.isEmpty()) {
+                    targetFood.discard();
+                }
+
+                eatingParticleStack = eaten;
+                eatingParticleTicks = 20;
+                crumbTimer = 0;
             }
 
-            eatingParticleStack = eaten;
-            eatingParticleTicks = 20;
-            crumbTimer = 0;
             targetFood = null;
             this.getNavigation().stop();
             return;
         }
 
-        this.getNavigation().moveTo(targetFood, 1.15);
+        // Nao reinicia o caminho a cada tick: isso fazia o macaco
+        // ficar tentando recalcular a rota sem conseguir chegar na fruta.
+        if (!this.getNavigation().isInProgress()) {
+            this.getNavigation().moveTo(targetFood, 1.2);
+        }
     }
 
     private boolean isNightTime() {
@@ -421,6 +432,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
     }
 
     private void seekNearbyTree() {
+        // A fruta no chao tem prioridade sobre procurar uma arvore.
+        if (targetFood != null && targetFood.isAlive()) {
+            return;
+        }
+
         if (!this.onGround() || this.getNavigation().isInProgress()) {
             return;
         }
