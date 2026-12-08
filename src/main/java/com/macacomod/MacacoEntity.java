@@ -1793,41 +1793,82 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 }
             }
 
-            if (best == null) return false;
-
-            targetLog = best;
-            double dx = getX() - (best.getX() + 0.5);
-            double dz = getZ() - (best.getZ() + 0.5);
-            if (Math.abs(dx) >= Math.abs(dz)) {
-                targetX = best.getX() + 0.5 + (dx >= 0 ? 0.60 : -0.60);
-                targetZ = best.getZ() + 0.5;
-            } else {
-                targetX = best.getX() + 0.5;
-                targetZ = best.getZ() + 0.5 + (dz >= 0 ? 0.60 : -0.60);
+            if (best != null) {
+                // Prioridade: fugir para uma árvore alta e tentar escalá-la.
+                targetLog = best;
+                double dx = getX() - (best.getX() + 0.5);
+                double dz = getZ() - (best.getZ() + 0.5);
+                if (Math.abs(dx) >= Math.abs(dz)) {
+                    targetX = best.getX() + 0.5 + (dx >= 0 ? 0.60 : -0.60);
+                    targetZ = best.getZ() + 0.5;
+                } else {
+                    targetX = best.getX() + 0.5;
+                    targetZ = best.getZ() + 0.5 + (dz >= 0 ? 0.60 : -0.60);
+                }
+                return true;
             }
+
+            // Sem árvore alta por perto, continua fugindo com o item em vez
+            // de ficar parado ou perder a capacidade de andar pelo terreno.
+            targetLog = null;
+            Player nearestPlayer = null;
+            double nearestDistance = 24.0 * 24.0;
+            for (Player player : level().getEntitiesOfClass(
+                    Player.class, getBoundingBox().inflate(24.0))) {
+                if (!player.isAlive() || player.isSpectator()
+                        || player.getAbilities().instabuild) continue;
+                double distance = distanceToSqr(player);
+                if (distance < nearestDistance) {
+                    nearestDistance = distance;
+                    nearestPlayer = player;
+                }
+            }
+
+            double awayX;
+            double awayZ;
+            if (nearestPlayer != null) {
+                awayX = getX() - nearestPlayer.getX();
+                awayZ = getZ() - nearestPlayer.getZ();
+            } else {
+                double angle = random.nextDouble() * Math.PI * 2.0;
+                awayX = Math.cos(angle);
+                awayZ = Math.sin(angle);
+            }
+            double length = Math.sqrt(awayX * awayX + awayZ * awayZ);
+            if (length < 0.001) {
+                awayX = 1.0;
+                awayZ = 0.0;
+                length = 1.0;
+            }
+            targetX = getX() + awayX / length * (12.0 + random.nextDouble() * 8.0);
+            targetZ = getZ() + awayZ / length * (12.0 + random.nextDouble() * 8.0);
             return true;
         }
 
         @Override
         public boolean canContinueToUse() {
             return !stolenItem.isEmpty() && sleepPhase == 0
-                    && targetLog != null && !autoClimbingTree
+                    && !autoClimbingTree
                     && distanceToSqr(targetX, getY(), targetZ) > 0.25;
         }
 
         @Override
         public void start() {
             repathTicks = 0;
-            getNavigation().moveTo(targetX, targetLog.getY(), targetZ, 1.25);
+            getNavigation().moveTo(targetX,
+                    targetLog != null ? targetLog.getY() : getY(), targetZ, 1.25);
         }
 
         @Override
         public void tick() {
-            if (targetLog == null || stolenItem.isEmpty()) return;
-            getLookControl().setLookAt(targetLog.getX() + 0.5,
-                    targetLog.getY() + 1.0, targetLog.getZ() + 0.5, 30.0F, 30.0F);
+            if (stolenItem.isEmpty()) return;
+            double lookY = targetLog != null ? targetLog.getY() + 1.0 : getY();
+            getLookControl().setLookAt(targetLog != null ? targetLog.getX() + 0.5 : targetX,
+                    lookY, targetLog != null ? targetLog.getZ() + 0.5 : targetZ,
+                    30.0F, 30.0F);
             if (--repathTicks <= 0 || !getNavigation().isInProgress()) {
-                getNavigation().moveTo(targetX, targetLog.getY(), targetZ, 1.25);
+                getNavigation().moveTo(targetX,
+                        targetLog != null ? targetLog.getY() : getY(), targetZ, 1.25);
                 repathTicks = 4;
             }
         }
