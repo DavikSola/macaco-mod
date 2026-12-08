@@ -1755,6 +1755,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     || autoClimbingTree || isWalkingUnderLeaves()
                     || leafClimbPhase != 0) return false;
 
+            // Chegou ao tronco: libera a prioridade de movimento para que
+            // TreeClimbGoal assuma. Sem esta trava, a fuga reiniciava
+            // continuamente e impedia a IA de escalada de começar.
+            if (getAdjacentLogDirection() != null) return false;
+
             BlockPos origin = blockPosition();
             BlockPos best = null;
             double bestScore = Double.MAX_VALUE;
