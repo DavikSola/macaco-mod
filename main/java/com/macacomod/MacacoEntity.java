@@ -22,6 +22,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -71,6 +72,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private int sleepAnimationTicks = 0;
     private int soundTimer = 200;
     private int treeSearchTimer = 0;
+    private int foodSearchTimer = 0;
+    private ItemEntity targetFood = null;
+    private ItemStack eatingParticleStack = ItemStack.EMPTY;
     private int leafDirectionTimer = 0;
     private Vec3 leafDirection = Vec3.ZERO;
 
@@ -118,6 +122,71 @@ public class MacacoEntity extends Animal implements GeoEntity {
             DamageSource source
     ) {
         return false;
+    }
+
+    private boolean isDroppedFruit(ItemStack stack) {
+        return stack.is(Items.APPLE)
+                || stack.is(Items.GOLDEN_APPLE)
+                || stack.is(Items.ENCHANTED_GOLDEN_APPLE)
+                || stack.is(Items.MELON_SLICE)
+                || stack.is(Items.SWEET_BERRIES)
+                || stack.is(Items.GLOW_BERRIES)
+                || stack.is(Items.CHORUS_FRUIT)
+                || stack.is(Items.COCOA_BEANS);
+    }
+
+    private void searchForDroppedFruit() {
+        if (sleepPhase != 0 || this.isWalkingUnderLeaves() || leafClimbPhase != 0) {
+            return;
+        }
+
+        if (targetFood != null
+                && (!targetFood.isAlive() || targetFood.getItem().isEmpty()
+                || !isDroppedFruit(targetFood.getItem()))) {
+            targetFood = null;
+            this.getNavigation().stop();
+        }
+
+        if (targetFood == null) {
+            if (foodSearchTimer > 0) {
+                foodSearchTimer--;
+                return;
+            }
+
+            foodSearchTimer = 10;
+            targetFood = this.level().getEntitiesOfClass(
+                    ItemEntity.class,
+                    this.getBoundingBox().inflate(12.0),
+                    item -> item.isAlive()
+                            && !item.getItem().isEmpty()
+                            && isDroppedFruit(item.getItem())
+            ).stream()
+                    .min(java.util.Comparator.comparingDouble(this::distanceToSqr))
+                    .orElse(null);
+        }
+
+        if (targetFood == null) {
+            return;
+        }
+
+        if (this.distanceToSqr(targetFood) <= 2.25) {
+            ItemStack food = targetFood.getItem();
+            ItemStack eaten = food.copyWithCount(1);
+            food.shrink(1);
+
+            if (food.isEmpty()) {
+                targetFood.discard();
+            }
+
+            eatingParticleStack = eaten;
+            eatingParticleTicks = 20;
+            crumbTimer = 0;
+            targetFood = null;
+            this.getNavigation().stop();
+            return;
+        }
+
+        this.getNavigation().moveTo(targetFood, 1.15);
     }
 
     private boolean isNightTime() {
@@ -482,6 +551,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         updateSleep();
 
         if (!this.level().isClientSide()) {
+            searchForDroppedFruit();
             if (leafClimbPhase == 0) {
                 boolean underLeaves =
                         sleepPhase == 0 && getLeafSupportAbove() != null;
@@ -525,17 +595,32 @@ if (!this.level().isClientSide() && sleepPhase == 0
 
         eatingParticleTicks--;
 
+        crumbTimer++;
+
         if (!this.level().isClientSide()) {
+            if (crumbTimer % 4 == 0 && !eatingParticleStack.isEmpty()
+                    && this.level() instanceof ServerLevel serverLevel) {
+                double yaw = this.getYRot() * Math.PI / 180.0;
+                double particleX = this.getX() - Math.sin(yaw) * 0.55
+                        + Math.cos(yaw) * 0.25;
+                double particleZ = this.getZ() + Math.cos(yaw) * 0.55
+                        + Math.sin(yaw) * 0.25;
+                double particleY = this.getY() + this.getBbHeight() * 0.68;
+
+                serverLevel.sendParticles(
+                        new ItemParticleOption(ParticleTypes.ITEM, eatingParticleStack),
+                        particleX, particleY, particleZ,
+                        2, 0.025, 0.025, 0.025, 0.04
+                );
+            }
             return;
         }
-
-        crumbTimer++;
 
         if (crumbTimer % 4 == 0) {
             ItemParticleOption particle =
                     new ItemParticleOption(
                             ParticleTypes.ITEM,
-                            Items.COCOA_BEANS
+                            eatingParticleStack.isEmpty() ? Items.COCOA_BEANS : eatingParticleStack
                     );
 
             double yaw = this.getYRot() * Math.PI / 180.0;
