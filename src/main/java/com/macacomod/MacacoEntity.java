@@ -1794,11 +1794,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
             double dx = getX() - (best.getX() + 0.5);
             double dz = getZ() - (best.getZ() + 0.5);
             if (Math.abs(dx) >= Math.abs(dz)) {
-                targetX = best.getX() + 0.5 + (dx >= 0 ? 1.0 : -1.0);
+                targetX = best.getX() + 0.5 + (dx >= 0 ? 0.60 : -0.60);
                 targetZ = best.getZ() + 0.5;
             } else {
                 targetX = best.getX() + 0.5;
-                targetZ = best.getZ() + 0.5 + (dz >= 0 ? 1.0 : -1.0);
+                targetZ = best.getZ() + 0.5 + (dz >= 0 ? 0.60 : -0.60);
             }
             return true;
         }
@@ -1807,7 +1807,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         public boolean canContinueToUse() {
             return !stolenItem.isEmpty() && sleepPhase == 0
                     && targetLog != null && !autoClimbingTree
-                    && distanceToSqr(targetX, getY(), targetZ) > 3.0;
+                    && distanceToSqr(targetX, getY(), targetZ) > 0.25;
         }
 
         @Override
@@ -1908,11 +1908,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
             double dx = getX() - (best.getX()+0.5);
             double dz = getZ() - (best.getZ()+0.5);
             if (Math.abs(dx) >= Math.abs(dz)) {
-                targetX = best.getX()+0.5+(dx >= 0 ? 0.92 : -0.92);
+                targetX = best.getX()+0.5+(dx >= 0 ? 0.60 : -0.60);
                 targetZ = best.getZ()+0.5;
             } else {
                 targetX = best.getX()+0.5;
-                targetZ = best.getZ()+0.5+(dz >= 0 ? 0.92 : -0.92);
+                targetZ = best.getZ()+0.5+(dz >= 0 ? 0.60 : -0.60);
             }
             return true;
         }
