@@ -247,6 +247,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
         this.goalSelector.addGoal(1, new TheftGoal());
+        this.goalSelector.addGoal(1, new FleeToTreeGoal());
         this.goalSelector.addGoal(2, new TreeClimbGoal());
         this.goalSelector.addGoal(4, new FollowMonkeyGroupGoal());
         this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 1.4));
@@ -1737,6 +1738,113 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
     }
 
+    // Depois do roubo, prioriza fugir até uma árvore alta.
+    private class FleeToTreeGoal extends Goal {
+        private BlockPos targetLog;
+        private double targetX;
+        private double targetZ;
+        private int repathTicks;
+
+        FleeToTreeGoal() {
+            setFlags(java.util.EnumSet.of(Goal.Flag.MOVE));
+        }
+
+        @Override
+        public boolean canUse() {
+            if (level().isClientSide() || stolenItem.isEmpty() || sleepPhase != 0
+                    || autoClimbingTree || isWalkingUnderLeaves()
+                    || leafClimbPhase != 0) return false;
+
+            BlockPos origin = blockPosition();
+            BlockPos best = null;
+            double bestScore = Double.MAX_VALUE;
+
+            // Procura uma árvore próxima com pelo menos quatro troncos verticais.
+            for (int dx = -32; dx <= 32; dx++) {
+                for (int dz = -32; dz <= 32; dz++) {
+                    int x = origin.getX() + dx;
+                    int z = origin.getZ() + dz;
+                    for (int y = Math.max(level().getMinY(), origin.getY() - 4);
+                         y <= Math.min(level().getMaxY() - 4, origin.getY() + 16); y++) {
+                        BlockPos base = new BlockPos(x, y, z);
+                        if (!level().getBlockState(base).is(BlockTags.LOGS)) continue;
+                        if (level().getBlockState(base.below()).is(BlockTags.LOGS)) continue;
+
+                        int height = 1;
+                        while (height < 4 && level().getBlockState(base.above(height))
+                                .is(BlockTags.LOGS)) {
+                            height++;
+                        }
+                        if (height < 4 || !isQualifiedTree(base)) continue;
+
+                        double score = dx * dx + dz * dz
+                                + Math.abs(y - origin.getY()) * 0.25;
+                        if (score < bestScore) {
+                            bestScore = score;
+                            best = base.immutable();
+                        }
+                        break;
+                    }
+                }
+            }
+
+            if (best == null) return false;
+
+            targetLog = best;
+            double dx = getX() - (best.getX() + 0.5);
+            double dz = getZ() - (best.getZ() + 0.5);
+            if (Math.abs(dx) >= Math.abs(dz)) {
+                targetX = best.getX() + 0.5 + (dx >= 0 ? 1.0 : -1.0);
+                targetZ = best.getZ() + 0.5;
+            } else {
+                targetX = best.getX() + 0.5;
+                targetZ = best.getZ() + 0.5 + (dz >= 0 ? 1.0 : -1.0);
+            }
+            return true;
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return !stolenItem.isEmpty() && sleepPhase == 0
+                    && targetLog != null && !autoClimbingTree
+                    && distanceToSqr(targetX, getY(), targetZ) > 3.0;
+        }
+
+        @Override
+        public void start() {
+            repathTicks = 0;
+            getNavigation().moveTo(targetX, targetLog.getY(), targetZ, 3.0);
+        }
+
+        @Override
+        public void tick() {
+            if (targetLog == null || stolenItem.isEmpty()) return;
+            getLookControl().setLookAt(targetLog.getX() + 0.5,
+                    targetLog.getY() + 1.0, targetLog.getZ() + 0.5, 30.0F, 30.0F);
+            if (--repathTicks <= 0 || !getNavigation().isInProgress()) {
+                getNavigation().moveTo(targetX, targetLog.getY(), targetZ, 3.0);
+                repathTicks = 4;
+            }
+        }
+
+        @Override
+        public void stop() {
+            getNavigation().stop();
+            targetLog = null;
+        }
+    }
+
+    private boolean isEscapeTree(BlockPos base) {
+        if (!level().getBlockState(base).is(BlockTags.LOGS)
+                || level().getBlockState(base.below()).is(BlockTags.LOGS)) return false;
+        int height = 1;
+        while (height < 4 && level().getBlockState(base.above(height))
+                .is(BlockTags.LOGS)) {
+            height++;
+        }
+        return height >= 4 && isQualifiedTree(base);
+    }
+
     private class TreeClimbGoal extends Goal {
         private BlockPos targetLog;
         private double targetX, targetZ;
@@ -1777,7 +1885,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                                 && Math.abs(pos.getZ() - rejectedTreeZ) <= 4) {
                             continue;
                         }
-                        if (!isQualifiedTree(pos)) continue;
+                        if (!(stolenItem.isEmpty() ? isQualifiedTree(pos) : isEscapeTree(pos))) continue;
 
                         // Prioriza troncos próximos na horizontal, mas não
                         // descarta madeira só porque está muitos blocos acima.
