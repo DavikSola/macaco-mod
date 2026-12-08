@@ -696,6 +696,12 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return Math.max(0.035, getAttributeValue(Attributes.MOVEMENT_SPEED) * 0.20);
     }
 
+    // Ao fugir carregando um item, acelera somente os movimentos de escalada.
+    // A aproximação da árvore e a caminhada normal mantêm a velocidade original.
+    private double getClimbStep() {
+        return getMovementStep() * (stolenItem.isEmpty() ? 1.5 : 2.5);
+    }
+
     // Verifica o corpo inteiro em vários pontos do trajeto, não só no destino.
     private boolean hasClearance(double dx, double dy, double dz) {
         return this.level().noCollision(
@@ -2274,7 +2280,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     leafWallPositionLocked = true;
                 }
 
-                double nextY = Math.min(this.getY() + getMovementStep() * 1.5, leafClimbTargetY);
+                double nextY = Math.min(this.getY() + getClimbStep(), leafClimbTargetY);
                 double stepY = nextY - this.getY();
                 if (stepY > 0
                         && hasClearClimbPath(0, 0, stepY)
@@ -2330,7 +2336,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             // Primeiro sobe até a altura da superfície. Só depois avança
             // horizontalmente para dentro da copa, evitando cortar a parede.
             if (dy > 0.04) {
-                double stepY = Math.min(getMovementStep() * 1.5, dy);
+                double stepY = Math.min(getClimbStep(), dy);
                 if (hasClearance(0, stepY, 0)
                         && hasHeadClearance(0, stepY, 0)) {
                     this.setPos(getX(), getY() + stepY, getZ());
@@ -2361,7 +2367,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         leafDirection = Vec3.ZERO;
                     }
                 } else {
-                    double step = Math.min(getMovementStep() * 1.5, horizontalDistance);
+                    double step = Math.min(getClimbStep(), horizontalDistance);
                     double mx = dx / horizontalDistance * step;
                     double mz = dz / horizontalDistance * step;
                     double nextX = getX() + mx;
@@ -2445,7 +2451,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             } else {
                 // Mantém a direção definida ao iniciar a escalada: sobe reto,
                 // sem girar para os lados procurando outra face do tronco.
-                double climbStep = getMovementStep() * 1.5;
+                double climbStep = getClimbStep();
                 if (hasClearance(0, climbStep, 0)) {
                     this.setPos(this.getX(), this.getY() + climbStep, this.getZ());
                     this.setDeltaMovement(Vec3.ZERO);
@@ -2542,7 +2548,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         if (this.horizontalCollision && getAdjacentLogDirection() != null) {
             setClimbingLeafWall(true);
             Vec3 movement = this.getDeltaMovement();
-            double climbStep = getMovementStep() * 1.5;
+            double climbStep = getClimbStep();
             double climbSpeed = hasClearance(0, climbStep, 0)
                     ? climbStep : 0.0;
             this.setDeltaMovement(movement.x, climbSpeed, movement.z);
