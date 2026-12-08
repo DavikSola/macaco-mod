@@ -1863,11 +1863,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 double dx = getX() - (best.getX() + 0.5);
                 double dz = getZ() - (best.getZ() + 0.5);
                 if (Math.abs(dx) >= Math.abs(dz)) {
-                    targetX = best.getX() + 0.5 + (dx >= 0 ? 0.60 : -0.60);
+                    targetX = best.getX() + 0.5 + (dx >= 0 ? 0.90 : -0.90);
                     targetZ = best.getZ() + 0.5;
                 } else {
                     targetX = best.getX() + 0.5;
-                    targetZ = best.getZ() + 0.5 + (dz >= 0 ? 0.60 : -0.60);
+                    targetZ = best.getZ() + 0.5 + (dz >= 0 ? 0.90 : -0.90);
                 }
                 return true;
             }
@@ -1896,7 +1896,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             failedToReachTree = false;
             lastX = getX();
             lastZ = getZ();
-            getNavigation().moveTo(targetX, targetLog.getY(), targetZ, 1.8);
+            getNavigation().moveTo(targetX, getY(), targetZ, 1.8);
         }
 
         @Override
@@ -1920,7 +1920,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 return;
             }
             if (--repathTicks <= 0 || !getNavigation().isInProgress()) {
-                getNavigation().moveTo(targetX, targetLog.getY(), targetZ, 1.8);
+                getNavigation().moveTo(targetX, getY(), targetZ, 1.8);
                 repathTicks = 4;
             }
         }
@@ -2016,11 +2016,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
             double dx = getX() - (best.getX()+0.5);
             double dz = getZ() - (best.getZ()+0.5);
             if (Math.abs(dx) >= Math.abs(dz)) {
-                targetX = best.getX()+0.5+(dx >= 0 ? 0.60 : -0.60);
+                targetX = best.getX()+0.5+(dx >= 0 ? 0.90 : -0.90);
                 targetZ = best.getZ()+0.5;
             } else {
                 targetX = best.getX()+0.5;
-                targetZ = best.getZ()+0.5+(dz >= 0 ? 0.60 : -0.60);
+                targetZ = best.getZ()+0.5+(dz >= 0 ? 0.90 : -0.90);
             }
             return true;
         }
@@ -2048,7 +2048,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             preferredCanopyDirection = new Vec3(
                     targetX - (activeTreeX + 0.5), 0,
                     targetZ - (activeTreeZ + 0.5)).normalize();
-            getNavigation().moveTo(targetX, targetLog.getY(), targetZ,
+            getNavigation().moveTo(targetX, getY(), targetZ,
                     stolenItem.isEmpty() ? 1.25 : 1.8);
         }
 
