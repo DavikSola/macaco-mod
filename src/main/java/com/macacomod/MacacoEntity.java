@@ -294,10 +294,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
     }
 
     private void startEating(ItemStack food) {
-        eatingParticleTicks = 90;
+        eatingParticleTicks = 40;
         crumbTimer = 0;
         this.entityData.set(EATING_ITEM_SYNC, food.copyWithCount(1));
-        this.entityData.set(EATING_TICKS_SYNC, 90);
+        this.entityData.set(EATING_TICKS_SYNC, 40);
     }
 
     private void setSleepPhase(int phase) {
@@ -2589,7 +2589,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 }
                 startEating(eatenFruit);
             } else {
-                eatingParticleTicks = 90;
+                eatingParticleTicks = 40;
                 crumbTimer = 0;
             }
             return InteractionResult.SUCCESS;
