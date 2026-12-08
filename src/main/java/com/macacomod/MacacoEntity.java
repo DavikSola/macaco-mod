@@ -455,49 +455,33 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         soundTimer = 200 + this.random.nextInt(401);
     }
-    // A árvore precisa ter ao menos dois troncos empilhados e uma copa real
-    // acima deles. Folhas isoladas na lateral não qualificam a árvore.
+    // Confirma a árvore pelo tronco e pelas folhas próximas da parte superior.
+    // A copa pode ser larga e ficar deslocada do centro do tronco.
     private boolean isQualifiedTree(BlockPos log) {
         if (!level().getBlockState(log).is(BlockTags.LOGS)) return false;
-
         int baseY = log.getY();
         int topY = log.getY();
-
         while (baseY > level().getMinY()
                 && level().getBlockState(new BlockPos(log.getX(), baseY - 1, log.getZ()))
-                        .is(BlockTags.LOGS)) {
-            baseY--;
-        }
-
-        while (topY < level().getMaxY()
+                        .is(BlockTags.LOGS)) baseY--;
+        while (topY < level().getMaxY() - 1
                 && level().getBlockState(new BlockPos(log.getX(), topY + 1, log.getZ()))
-                        .is(BlockTags.LOGS)) {
-            topY++;
-        }
-
+                        .is(BlockTags.LOGS)) topY++;
         if (topY - baseY + 1 < 2) return false;
 
-        // Busca uma copa maior e mais alta: árvores naturais variam bastante
-        // no formato e nem sempre têm folhas imediatamente junto ao tronco.
         int canopyLeaves = 0;
-        boolean leavesAboveTrunk = false;
-        for (int y = topY + 1; y <= topY + 7; y++) {
-            for (int dx = -4; dx <= 4; dx++) {
-                for (int dz = -4; dz <= 4; dz++) {
-                    if (Math.abs(dx) + Math.abs(dz) > 6) continue;
+        for (int y = Math.max(level().getMinY(), topY - 1);
+             y <= Math.min(level().getMaxY(), topY + 12); y++) {
+            for (int dx = -8; dx <= 8; dx++) {
+                for (int dz = -8; dz <= 8; dz++) {
+                    if (Math.abs(dx) + Math.abs(dz) > 11) continue;
                     if (level().getBlockState(new BlockPos(
                             log.getX() + dx, y, log.getZ() + dz
-                    )).is(BlockTags.LEAVES)) {
-                        canopyLeaves++;
-                        if (Math.abs(dx) <= 2 && Math.abs(dz) <= 2) {
-                            leavesAboveTrunk = true;
-                        }
-                    }
+                    )).is(BlockTags.LEAVES) && ++canopyLeaves >= 2) return true;
                 }
             }
         }
-        // Duas folhas já podem confirmar uma copa pequena ou irregular.
-        return canopyLeaves >= 2 && leavesAboveTrunk;
+        return false;
     }
 
     private Vec3 getAdjacentLogDirection() {
@@ -1805,6 +1789,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
         private double targetX;
         private double targetZ;
         private int repathTicks;
+        private int searchCooldown;
+        private int stuckTicks;
+        private double lastX;
+        private double lastZ;
+        private boolean failedToReachTree;
 
         FleeToTreeGoal() {
             setFlags(java.util.EnumSet.of(Goal.Flag.MOVE));
@@ -1812,6 +1801,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         @Override
         public boolean canUse() {
+            if (searchCooldown > 0) {
+                searchCooldown--;
+                return false;
+            }
             if (level().isClientSide() || stolenItem.isEmpty() || sleepPhase != 0
                     || autoClimbingTree || isWalkingUnderLeaves()
                     || leafClimbPhase != 0) return false;
@@ -1827,11 +1820,12 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
             // Procura primeiro a árvore qualificada mais próxima, sem varrer
             // a altura inteira do mundo nem priorizar troncos muito distantes.
-            for (int dx = -16; dx <= 16; dx++) {
-                for (int dz = -16; dz <= 16; dz++) {
+            for (int dx = -32; dx <= 32; dx++) {
+                for (int dz = -32; dz <= 32; dz++) {
+                    if (dx * dx + dz * dz > 32 * 32) continue;
                     int x = origin.getX() + dx;
                     int z = origin.getZ() + dz;
-                    for (int y = Math.max(level().getMinY(), origin.getY() - 16);
+                    for (int y = Math.max(level().getMinY(), origin.getY() - 8);
                          y <= Math.min(level().getMaxY() - 4, origin.getY() + 24); y++) {
                         BlockPos base = new BlockPos(x, y, z);
                         if (!level().getBlockState(base).is(BlockTags.LOGS)) continue;
@@ -1878,70 +1872,55 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 return true;
             }
 
-            // Sem árvore alta por perto, continua fugindo com o item em vez
-            // de ficar parado ou perder a capacidade de andar pelo terreno.
+            // Sem árvore identificada, não foge em direção aleatória.
+            // Aguarda brevemente e procura novamente uma árvore próxima.
             targetLog = null;
-            Player nearestPlayer = null;
-            double nearestDistance = 24.0 * 24.0;
-            for (Player player : level().getEntitiesOfClass(
-                    Player.class, getBoundingBox().inflate(24.0))) {
-                if (!player.isAlive() || player.isSpectator()
-                        || player.getAbilities().instabuild) continue;
-                double distance = distanceToSqr(player);
-                if (distance < nearestDistance) {
-                    nearestDistance = distance;
-                    nearestPlayer = player;
-                }
-            }
-
-            double awayX;
-            double awayZ;
-            if (nearestPlayer != null) {
-                awayX = getX() - nearestPlayer.getX();
-                awayZ = getZ() - nearestPlayer.getZ();
-            } else {
-                double angle = random.nextDouble() * Math.PI * 2.0;
-                awayX = Math.cos(angle);
-                awayZ = Math.sin(angle);
-            }
-            double length = Math.sqrt(awayX * awayX + awayZ * awayZ);
-            if (length < 0.001) {
-                awayX = 1.0;
-                awayZ = 0.0;
-                length = 1.0;
-            }
-            targetX = getX() + awayX / length * (12.0 + random.nextDouble() * 8.0);
-            targetZ = getZ() + awayZ / length * (12.0 + random.nextDouble() * 8.0);
-            return true;
+            searchCooldown = 20;
+            return false;
         }
 
         @Override
         public boolean canContinueToUse() {
             // Assim que alcança a lateral do tronco, encerra a fuga por navegação.
             // Isso libera a prioridade MOVE para TreeClimbGoal iniciar a subida.
-            return !stolenItem.isEmpty() && sleepPhase == 0
-                    && !autoClimbingTree
-                    && getAdjacentLogDirection() == null
+            return targetLog != null && !stolenItem.isEmpty() && sleepPhase == 0
+                    && !autoClimbingTree && getAdjacentLogDirection() == null
+                    && stuckTicks < 40
                     && distanceToSqr(targetX, getY(), targetZ) > 0.25;
         }
 
         @Override
         public void start() {
             repathTicks = 0;
-            getNavigation().moveTo(targetX,
-                    targetLog != null ? targetLog.getY() : getY(), targetZ, 1.8);
+            stuckTicks = 0;
+            failedToReachTree = false;
+            lastX = getX();
+            lastZ = getZ();
+            getNavigation().moveTo(targetX, targetLog.getY(), targetZ, 1.8);
         }
 
         @Override
         public void tick() {
-            if (stolenItem.isEmpty()) return;
-            double lookY = targetLog != null ? targetLog.getY() + 1.0 : getY();
-            getLookControl().setLookAt(targetLog != null ? targetLog.getX() + 0.5 : targetX,
-                    lookY, targetLog != null ? targetLog.getZ() + 0.5 : targetZ,
+            if (stolenItem.isEmpty() || targetLog == null) return;
+            getLookControl().setLookAt(targetLog.getX() + 0.5,
+                    targetLog.getY() + 1.0, targetLog.getZ() + 0.5,
                     30.0F, 30.0F);
+            double moved = Math.sqrt(Math.pow(getX() - lastX, 2)
+                    + Math.pow(getZ() - lastZ, 2));
+            if (moved > 0.06) {
+                stuckTicks = 0;
+                lastX = getX();
+                lastZ = getZ();
+            } else {
+                stuckTicks++;
+            }
+            if (stuckTicks >= 40) {
+                failedToReachTree = true;
+                getNavigation().stop();
+                return;
+            }
             if (--repathTicks <= 0 || !getNavigation().isInProgress()) {
-                getNavigation().moveTo(targetX,
-                        targetLog != null ? targetLog.getY() : getY(), targetZ, 1.8);
+                getNavigation().moveTo(targetX, targetLog.getY(), targetZ, 1.8);
                 repathTicks = 4;
             }
         }
@@ -1949,7 +1928,15 @@ public class MacacoEntity extends Animal implements GeoEntity {
         @Override
         public void stop() {
             getNavigation().stop();
+            if (failedToReachTree && targetLog != null
+                    && getAdjacentLogDirection() == null) {
+                rejectedTreeX = targetLog.getX();
+                rejectedTreeZ = targetLog.getZ();
+                rejectedTreeTicks = 600;
+                searchCooldown = 5;
+            }
             targetLog = null;
+            failedToReachTree = false;
         }
     }
 
@@ -1988,12 +1975,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
             // Busca troncos próximos em uma faixa vertical útil. Examina
             // somente a base de cada tronco, evitando centenas de milhares
             // de verificações repetidas em cada tentativa da IA.
-            for (int dx = -16; dx <= 16; dx++) {
-                for (int dz = -16; dz <= 16; dz++) {
+            for (int dx = -32; dx <= 32; dx++) {
+                for (int dz = -32; dz <= 32; dz++) {
+                    if (dx * dx + dz * dz > 32 * 32) continue;
                     int x = origin.getX() + dx;
                     int z = origin.getZ() + dz;
-                    for (int y = Math.max(level().getMinY(), origin.getY() - 16);
-                         y <= Math.min(level().getMaxY() - 4, origin.getY() + 32); y++) {
+                    for (int y = Math.max(level().getMinY(), origin.getY() - 8);
+                         y <= Math.min(level().getMaxY() - 4, origin.getY() + 24); y++) {
                         BlockPos pos = new BlockPos(x, y, z);
                         if (!level().getBlockState(pos).is(BlockTags.LOGS)
                                 || level().getBlockState(pos.below()).is(BlockTags.LOGS)) continue;
