@@ -68,9 +68,9 @@ public class MacacoStolenItemLayer
         poseStack.pushPose();
 
         // Mantém o item preso ao osso localizado nas costas do modelo.
-        poseStack.translate(0.0F, 0.08F, -0.22F);
+        poseStack.translate(0.0F, 0.42F, 0.08F);
         poseStack.rotateDegrees(Axis.XP, 90.0F);
-        poseStack.scale(0.40F, 0.40F, 0.40F);
+        poseStack.scale(0.55F, 0.55F, 0.55F);
 
         super.submitItemStackRender(
                 poseStack,
