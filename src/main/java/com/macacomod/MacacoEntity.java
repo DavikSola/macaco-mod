@@ -286,6 +286,15 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return this.entityData.get(STOLEN_ITEM_SYNC);
     }
 
+    private boolean hasEmptyHotbar(Player player) {
+        for (int slot = 0; slot < 9; slot++) {
+            if (!player.getInventory().getItem(slot).isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private boolean isFruit(ItemStack stack) {
         return stack.is(Items.COCOA_BEANS)
                 || stack.is(Items.APPLE)
@@ -1621,7 +1630,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 }
             }
 
-            if (nearestPlayer == null) {
+            if (nearestPlayer == null || hasEmptyHotbar(nearestPlayer)) {
                 resetStationaryDetection();
                 completedTheft = false;
                 return false;
@@ -1789,7 +1798,12 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     net.minecraft.world.entity.LivingEntity.class,
                     getBoundingBox().inflate(10.0),
                     entity -> entity.isAlive()
-                            && (isHostileThreat(entity) || isPlayerApproaching(entity))
+                            && (isHostileThreat(entity)
+                            || isPlayerApproaching(entity)
+                            || (entity instanceof Player player
+                                    && hasEmptyHotbar(player)
+                                    && !player.getAbilities().instabuild
+                                    && !player.isSpectator()))
             ).stream().min(java.util.Comparator.comparingDouble(
                     MacacoEntity.this::distanceToSqr
             )).orElse(null);
