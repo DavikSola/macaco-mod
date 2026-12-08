@@ -11,6 +11,7 @@ import com.geckolib.animation.RawAnimation;
 import com.geckolib.util.GeckoLibUtil;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.core.particles.ItemParticleOption;
@@ -1779,8 +1780,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         private boolean isHostileThreat(net.minecraft.world.entity.LivingEntity entity) {
-            return entity.getType() == EntityType.ZOMBIE
-                    || entity.getType() == EntityType.SKELETON;
+            String mobId = BuiltInRegistries.ENTITY_TYPE
+                    .getKey(entity.getType()).getPath();
+            return mobId.equals("zombie") || mobId.equals("skeleton");
         }
 
         private boolean isPlayerApproaching(net.minecraft.world.entity.LivingEntity entity) {
