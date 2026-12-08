@@ -699,7 +699,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // Ao fugir carregando um item, acelera somente os movimentos de escalada.
     // A aproximação da árvore e a caminhada normal mantêm a velocidade original.
     private double getClimbStep() {
-        // Com um item roubado, sobe bem mais rápido para alcançar a copa.
+        // Acelera somente a subida pelo tronco e pela parede de folhas.
+        // Ao entrar na copa (fase 2), volta ao ritmo normal, mesmo carregando item.
+        if (!stolenItem.isEmpty() && leafClimbPhase == 2) {
+            return getMovementStep() * 1.5;
+        }
         return getMovementStep() * (stolenItem.isEmpty() ? 1.5 : 4.0);
     }
 
