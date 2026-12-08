@@ -699,7 +699,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
     // Ao fugir carregando um item, acelera somente os movimentos de escalada.
     // A aproximação da árvore e a caminhada normal mantêm a velocidade original.
     private double getClimbStep() {
-        return getMovementStep() * (stolenItem.isEmpty() ? 1.5 : 2.5);
+        // Com um item roubado, sobe bem mais rápido para alcançar a copa.
+        return getMovementStep() * (stolenItem.isEmpty() ? 1.5 : 4.0);
     }
 
     // Verifica o corpo inteiro em vários pontos do trajeto, não só no destino.
@@ -1768,16 +1769,19 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
                 if (selectedSlot >= 0) {
                     ItemStack candidate = target.getInventory().getItem(selectedSlot);
+                    // Guarda o tipo do item antes de remover a unidade do inventário.
+                    // Assim, a verificação não depende de uma pilha que acabou de zerar.
+                    boolean fruit = isFruit(candidate);
+                    ItemStack takenItem = candidate.copyWithCount(1);
                     candidate.shrink(1);
                     completedTheft = true;
                     getNavigation().stop();
 
-                    if (isFruit(candidate)) {
-                        // O macaco come qualquer fruta roubada e não foge com ela.
-                        startEating(candidate);
+                    if (fruit) {
+                        // Somente os itens reconhecidos em isFruit() são comidos.
+                        startEating(takenItem);
                     } else {
-                        stolenItem = candidate.copy();
-                        stolenItem.setCount(1);
+                        stolenItem = takenItem;
                         MacacoEntity.this.entityData.set(STOLEN_ITEM_SYNC, stolenItem.copy());
                         stolenAtTick = tickCount;
                     }
@@ -1816,10 +1820,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
             BlockPos origin = blockPosition();
             BlockPos best = null;
-            double bestScore = Double.MAX_VALUE;
+            int bestHeight = -1;
+            double bestDistance = Double.MAX_VALUE;
 
-            // Usa o mesmo alcance da TreeClimbGoal para garantir que a árvore
-            // escolhida para a fuga também possa ser encontrada para a escalada.
+            // Examina as árvores próximas e escolhe primeiro a de tronco mais alto.
+            // A distância só serve como desempate entre árvores da mesma altura.
             for (int dx = -16; dx <= 16; dx++) {
                 for (int dz = -16; dz <= 16; dz++) {
                     int x = origin.getX() + dx;
@@ -1830,8 +1835,6 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         if (!level().getBlockState(base).is(BlockTags.LOGS)) continue;
                         if (level().getBlockState(base.below()).is(BlockTags.LOGS)) continue;
 
-                        // Se esta árvore já falhou na escalada, procura outra
-                        // durante o período de rejeição definido pela tentativa anterior.
                         if (rejectedTreeTicks > 0
                                 && rejectedTreeX != Integer.MIN_VALUE
                                 && Math.abs(base.getX() - rejectedTreeX) <= 4
@@ -1840,16 +1843,19 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         }
 
                         int height = 1;
-                        while (height < 4 && level().getBlockState(base.above(height))
-                                .is(BlockTags.LOGS)) {
+                        while (y + height < level().getMaxY()
+                                && level().getBlockState(base.above(height))
+                                        .is(BlockTags.LOGS)) {
                             height++;
                         }
                         if (height < 4 || !isQualifiedTree(base)) continue;
 
-                        double score = dx * dx + dz * dz
+                        double distance = dx * dx + dz * dz
                                 + Math.abs(y - origin.getY()) * 0.25;
-                        if (score < bestScore) {
-                            bestScore = score;
+                        if (height > bestHeight
+                                || (height == bestHeight && distance < bestDistance)) {
+                            bestHeight = height;
+                            bestDistance = distance;
                             best = base.immutable();
                         }
                         break;
@@ -1920,7 +1926,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         public void start() {
             repathTicks = 0;
             getNavigation().moveTo(targetX,
-                    targetLog != null ? targetLog.getY() : getY(), targetZ, 0.85);
+                    targetLog != null ? targetLog.getY() : getY(), targetZ, 1.8);
         }
 
         @Override
@@ -2051,7 +2057,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
             preferredCanopyDirection = new Vec3(
                     targetX - (activeTreeX + 0.5), 0,
                     targetZ - (activeTreeZ + 0.5)).normalize();
-            getNavigation().moveTo(targetX, targetLog.getY(), targetZ, 1.25);
+            getNavigation().moveTo(targetX, targetLog.getY(), targetZ,
+                    stolenItem.isEmpty() ? 1.25 : 1.8);
         }
 
         @Override
@@ -2570,10 +2577,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         if (isFruit(stack) && eatingParticleTicks <= 0) {
             if (!this.level().isClientSide()) {
+                ItemStack eatenFruit = stack.copyWithCount(1);
                 if (!player.getAbilities().instabuild) {
                     stack.shrink(1);
                 }
-                startEating(stack);
+                startEating(eatenFruit);
             } else {
                 eatingParticleTicks = 90;
                 crumbTimer = 0;
@@ -2688,14 +2696,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
             double rightX = Math.cos(yaw);
             double rightZ = Math.sin(yaw);
 
-            double particleX =
-                    this.getX() + forwardX * 0.55 + rightX * 0.25;
-
-            double particleZ =
-                    this.getZ() + forwardZ * 0.55 + rightZ * 0.25;
-
-            double particleY =
-                    this.getY() + this.getBbHeight() * 0.68;
+            // Partícula centralizada à frente e na altura da boca.
+            double particleX = this.getX() + forwardX * 0.34;
+            double particleZ = this.getZ() + forwardZ * 0.34;
+            double particleY = this.getY() + this.getBbHeight() * 0.82;
 
             this.level().addParticle(
                     particle,
