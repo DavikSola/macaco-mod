@@ -16,7 +16,7 @@ import java.util.List;
 public class MacacoStolenItemLayer
         extends BlockAndItemGeoLayer<MacacoEntity, Void, LivingEntityRenderState> {
 
-    private static final String BACK_BONE = "ItemNasCostas";
+    private static final String BACK_BONE = "Peito2";
 
     public MacacoStolenItemLayer(
             EntityRendererProvider.Context context,
