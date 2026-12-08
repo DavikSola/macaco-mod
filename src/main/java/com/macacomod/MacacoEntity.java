@@ -1779,8 +1779,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         private boolean isHostileThreat(net.minecraft.world.entity.LivingEntity entity) {
-            return entity instanceof net.minecraft.world.entity.monster.Zombie
-                    || entity instanceof net.minecraft.world.entity.monster.Skeleton;
+            return entity.getType() == EntityType.ZOMBIE
+                    || entity.getType() == EntityType.SKELETON;
         }
 
         private boolean isPlayerApproaching(net.minecraft.world.entity.LivingEntity entity) {
