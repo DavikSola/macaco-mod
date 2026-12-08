@@ -1584,7 +1584,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
         private double lastPlayerY;
         private double lastPlayerZ;
         private int stationaryTicks;
-        private static final int STATIONARY_TIME_TICKS = 40;
+        private int repathTicks;
+        private static final int STATIONARY_TIME_TICKS = 100;
 
         TheftGoal() {
             setFlags(java.util.EnumSet.of(Goal.Flag.MOVE));
@@ -1600,9 +1601,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
             }
 
             Player nearestPlayer = null;
-            double nearest = 16.0 * 16.0;
+            double nearest = 24.0 * 24.0;
             for (Player player : level().getEntitiesOfClass(
-                    Player.class, getBoundingBox().inflate(16.0))) {
+                    Player.class, getBoundingBox().inflate(24.0))) {
                 if (!player.isAlive() || player.getAbilities().instabuild
                         || player.isSpectator()
                         || !level().getBiome(player.blockPosition()).is(BiomeTags.IS_JUNGLE)) {
@@ -1633,8 +1634,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
             double dx = nearestPlayer.getX() - lastPlayerX;
             double dy = nearestPlayer.getY() - lastPlayerY;
             double dz = nearestPlayer.getZ() - lastPlayerZ;
-            boolean stayedStill = dx * dx + dz * dz < 0.0025
-                    && Math.abs(dy) < 0.05;
+            boolean stayedStill = dx * dx + dz * dz < 0.0225
+                    && Math.abs(dy) < 0.15;
 
             if (stayedStill) {
                 stationaryTicks++;
@@ -1665,7 +1666,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             return target != null && target.isAlive() && stolenItem.isEmpty()
                     && sleepPhase == 0 && !autoClimbingTree
                     && leafClimbPhase == 0
-                    && distanceToSqr(target) < 24.0 * 24.0
+                    && distanceToSqr(target) < 32.0 * 32.0
                     && level().getBiome(target.blockPosition()).is(BiomeTags.IS_JUNGLE);
         }
 
@@ -1686,6 +1687,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             }
 
             getNavigation().moveTo(target, 1.8);
+            repathTicks = 10;
         }
 
         @Override
@@ -1693,7 +1695,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (target == null || !target.isAlive()) return;
 
             getLookControl().setLookAt(target, 30.0F, 30.0F);
-            getNavigation().moveTo(target, 1.8);
+            if (--repathTicks <= 0 || !getNavigation().isInProgress()) {
+                getNavigation().moveTo(target, 1.8);
+                repathTicks = 10;
+            }
 
             if (distanceToSqr(target) <= 2.25) {
                 ItemStack inventoryStack = null;
