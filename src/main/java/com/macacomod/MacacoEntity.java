@@ -535,35 +535,25 @@ public class MacacoEntity extends Animal implements GeoEntity {
     }
 
     private BlockPos findLeafDirectlyAbove(double x, double z) {
-        // A cabeça do macaco fica abaixo da folha. O bloco de folhas costuma
-        // estar no próximo Y inteiro, não no mesmo bloco da cabeça.
+        // Só considera apoio quando a folha está praticamente sobre o centro
+        // do macaco. A busca larga fazia folhas na lateral da copa ativarem
+        // incorretamente a pose invertida.
         double headY = getY() + getBbHeight();
-        int firstLeafY = (int)Math.floor(headY);
-        // Área de detecção mais larga que o centro do macaco:
-        // considera folhas próximas mesmo quando a entidade está na beirada.
+        int firstLeafY = (int) Math.floor(headY);
         double[][] offsets = {
             {0, 0},
-            {0.18, 0}, {-0.18, 0},
-            {0, 0.18}, {0, -0.18},
-            {0.30, 0}, {-0.30, 0},
-            {0, 0.30}, {0, -0.30},
-            {0.22, 0.22}, {0.22, -0.22},
-            {-0.22, 0.22}, {-0.22, -0.22},
-            {0.30, 0.16}, {0.30, -0.16},
-            {-0.30, 0.16}, {-0.30, -0.16},
-            {0.16, 0.30}, {-0.16, 0.30},
-            {0.16, -0.30}, {-0.16, -0.30},
-            {0.38, 0}, {-0.38, 0}, {0, 0.38}, {0, -0.38},
-            {0.32, 0.32}, {0.32, -0.32},
-            {-0.32, 0.32}, {-0.32, -0.32}
+            {0.10, 0}, {-0.10, 0},
+            {0, 0.10}, {0, -0.10},
+            {0.14, 0.14}, {0.14, -0.14},
+            {-0.14, 0.14}, {-0.14, -0.14}
         };
 
-        // Verifica o bloco imediatamente acima e também o nível atual,
-        // tolerando pequenas diferenças de posição da hitbox ao escalar.
+        // A folha precisa estar imediatamente acima da cabeça, sem tolerar
+        // folhas laterais ou muito afastadas verticalmente.
         for (int dy = 0; dy <= 1; dy++) {
             int leafY = firstLeafY + dy;
             double gap = leafY - headY;
-            if (gap < -0.08 || gap > 0.55) continue;
+            if (gap < -0.04 || gap > 0.35) continue;
 
             for (double[] offset : offsets) {
                 BlockPos pos = BlockPos.containing(
@@ -572,8 +562,6 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 if (state.is(BlockTags.LEAVES) && isPartOfCanopy(pos)) {
                     return pos;
                 }
-                // Troncos/madeiras no meio da copa também funcionam como
-                // apoio contínuo. Só aceita madeira realmente cercada por folhas.
                 if (state.is(BlockTags.LOGS) && isWoodConnectedToCanopy(pos)) {
                     return pos;
                 }
