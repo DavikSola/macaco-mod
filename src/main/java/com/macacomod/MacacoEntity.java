@@ -1823,17 +1823,16 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
             BlockPos origin = blockPosition();
             BlockPos best = null;
-            int bestHeight = -1;
             double bestDistance = Double.MAX_VALUE;
 
-            // Examina as árvores próximas e escolhe primeiro a de tronco mais alto.
-            // A distância só serve como desempate entre árvores da mesma altura.
+            // Procura primeiro a árvore qualificada mais próxima, sem varrer
+            // a altura inteira do mundo nem priorizar troncos muito distantes.
             for (int dx = -16; dx <= 16; dx++) {
                 for (int dz = -16; dz <= 16; dz++) {
                     int x = origin.getX() + dx;
                     int z = origin.getZ() + dz;
-                    for (int y = Math.max(level().getMinY(), origin.getY() - 4);
-                         y <= Math.min(level().getMaxY() - 4, origin.getY() + 16); y++) {
+                    for (int y = Math.max(level().getMinY(), origin.getY() - 16);
+                         y <= Math.min(level().getMaxY() - 4, origin.getY() + 24); y++) {
                         BlockPos base = new BlockPos(x, y, z);
                         if (!level().getBlockState(base).is(BlockTags.LOGS)) continue;
                         if (level().getBlockState(base.below()).is(BlockTags.LOGS)) continue;
@@ -1854,10 +1853,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         if (height < 4 || !isQualifiedTree(base)) continue;
 
                         double distance = dx * dx + dz * dz
-                                + Math.abs(y - origin.getY()) * 0.25;
-                        if (height > bestHeight
-                                || (height == bestHeight && distance < bestDistance)) {
-                            bestHeight = height;
+                                + Math.pow(y - origin.getY(), 2) * 0.20;
+                        if (distance < bestDistance) {
                             bestDistance = distance;
                             best = base.immutable();
                         }
@@ -1988,17 +1985,18 @@ public class MacacoEntity extends Animal implements GeoEntity {
             BlockPos best = null;
             double bestDistance = Double.MAX_VALUE;
 
-            // Procura a madeira em toda a altura disponível do mundo.
-            // Não existe mais limite fixo de 48 blocos: árvores muito altas
-            // continuam sendo encontradas e podem ser escaladas até a copa.
+            // Busca troncos próximos em uma faixa vertical útil. Examina
+            // somente a base de cada tronco, evitando centenas de milhares
+            // de verificações repetidas em cada tentativa da IA.
             for (int dx = -16; dx <= 16; dx++) {
                 for (int dz = -16; dz <= 16; dz++) {
                     int x = origin.getX() + dx;
                     int z = origin.getZ() + dz;
-                    for (int y = Math.max(level().getMinY(), origin.getY() - 4);
-                         y < level().getMaxY(); y++) {
+                    for (int y = Math.max(level().getMinY(), origin.getY() - 16);
+                         y <= Math.min(level().getMaxY() - 4, origin.getY() + 32); y++) {
                         BlockPos pos = new BlockPos(x, y, z);
-                        if (!level().getBlockState(pos).is(BlockTags.LOGS)) continue;
+                        if (!level().getBlockState(pos).is(BlockTags.LOGS)
+                                || level().getBlockState(pos.below()).is(BlockTags.LOGS)) continue;
 
                         // Após falhar numa copa estreita, procura outra árvore
                         // em vez de voltar imediatamente ao mesmo tronco.
@@ -2010,18 +2008,17 @@ public class MacacoEntity extends Animal implements GeoEntity {
                         }
                         if (!(stolenItem.isEmpty() ? isQualifiedTree(pos) : isEscapeTree(pos))) continue;
 
-                        // Prioriza troncos próximos na horizontal, mas não
-                        // descarta madeira só porque está muitos blocos acima.
+                        // Escolhe a árvore mais próxima; a altura do tronco
+                        // continua sendo validada, mas não supera a proximidade.
                         double horizontalDistance = dx * dx + dz * dz;
-                        double verticalDistance = Math.abs(y - origin.getY());
+                        double verticalDistance = y - origin.getY();
                         double score = horizontalDistance
-                                + verticalDistance * verticalDistance * 0.04;
+                                + verticalDistance * verticalDistance * 0.20;
                         if (score > 0.01 && score < bestDistance) {
                             bestDistance = score;
                             best = pos.immutable();
                         }
-                        // A primeira madeira qualificada dessa coluna já
-                        // identifica o tronco; evita reexaminar cada bloco dele.
+                        // Uma base por coluna basta para identificar a árvore.
                         break;
                     }
                 }
@@ -2093,10 +2090,17 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         @Override
         public void stop() {
+            // Se a navegação falhou antes de alcançar o tronco, marca essa
+            // árvore como temporariamente rejeitada para tentar outra próxima.
+            if (targetLog != null && !autoClimbingTree && !isWalkingUnderLeaves()) {
+                rejectedTreeX = targetLog.getX();
+                rejectedTreeZ = targetLog.getZ();
+                rejectedTreeTicks = 600;
+            }
             if (!isWalkingUnderLeaves()) autoClimbingTree = false;
             setClimbingLeafWall(false);
             targetLog = null;
-            cooldown = 12 + random.nextInt(19);
+            cooldown = 8 + random.nextInt(9);
         }
     }
 
