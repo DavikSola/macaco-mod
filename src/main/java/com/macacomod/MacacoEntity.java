@@ -1579,6 +1579,12 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
     private class TheftGoal extends Goal {
         private Player target;
+        private Player watchedPlayer;
+        private double lastPlayerX;
+        private double lastPlayerY;
+        private double lastPlayerZ;
+        private int stationaryTicks;
+        private static final int STATIONARY_TIME_TICKS = 60;
 
         TheftGoal() {
             setFlags(java.util.EnumSet.of(Goal.Flag.MOVE));
@@ -1589,6 +1595,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (level().isClientSide() || sleepPhase != 0
                     || !stolenItem.isEmpty()
                     || autoClimbingTree || leafClimbPhase != 0) {
+                resetStationaryDetection();
                 return false;
             }
 
@@ -1609,8 +1616,48 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 }
             }
 
+            if (nearestPlayer == null) {
+                resetStationaryDetection();
+                return false;
+            }
+
+            if (watchedPlayer != nearestPlayer) {
+                watchedPlayer = nearestPlayer;
+                lastPlayerX = nearestPlayer.getX();
+                lastPlayerY = nearestPlayer.getY();
+                lastPlayerZ = nearestPlayer.getZ();
+                stationaryTicks = 0;
+                return false;
+            }
+
+            double dx = nearestPlayer.getX() - lastPlayerX;
+            double dy = nearestPlayer.getY() - lastPlayerY;
+            double dz = nearestPlayer.getZ() - lastPlayerZ;
+            boolean stayedStill = dx * dx + dz * dz < 0.0025
+                    && Math.abs(dy) < 0.05;
+
+            if (stayedStill) {
+                stationaryTicks++;
+            } else {
+                stationaryTicks = 0;
+            }
+
+            lastPlayerX = nearestPlayer.getX();
+            lastPlayerY = nearestPlayer.getY();
+            lastPlayerZ = nearestPlayer.getZ();
+
+            if (stationaryTicks < STATIONARY_TIME_TICKS) {
+                return false;
+            }
+
             target = nearestPlayer;
-            return target != null;
+            resetStationaryDetection();
+            return true;
+        }
+
+        private void resetStationaryDetection() {
+            watchedPlayer = null;
+            stationaryTicks = 0;
         }
 
         @Override
