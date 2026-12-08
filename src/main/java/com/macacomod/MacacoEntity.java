@@ -57,6 +57,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
             SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.ITEM_STACK);
     private static final EntityDataAccessor<ItemStack> EATING_ITEM_SYNC =
             SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.ITEM_STACK);
+    private static final EntityDataAccessor<Integer> EATING_TICKS_SYNC =
+            SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> COLLISION_POSE =
             SynchedEntityData.defineId(MacacoEntity.class, EntityDataSerializers.INT);
 
@@ -244,6 +246,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         builder.define(SLEEP_PHASE_SYNC, 0);
         builder.define(STOLEN_ITEM_SYNC, ItemStack.EMPTY);
         builder.define(EATING_ITEM_SYNC, new ItemStack(Items.COCOA_BEANS));
+        builder.define(EATING_TICKS_SYNC, 0);
         builder.define(COLLISION_POSE, 0);
     }
     @Override
@@ -299,6 +302,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         eatingParticleTicks = 90;
         crumbTimer = 0;
         this.entityData.set(EATING_ITEM_SYNC, food.copyWithCount(1));
+        this.entityData.set(EATING_TICKS_SYNC, 90);
     }
 
     private void setSleepPhase(int phase) {
@@ -2602,6 +2606,12 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         updateSleep();
 
+        // O servidor sincroniza o tempo da mastigação; assim, todos os clientes
+        // veem a animação e as migalhas também quando o macaco rouba uma fruta.
+        if (this.level().isClientSide()) {
+            eatingParticleTicks = this.entityData.get(EATING_TICKS_SYNC);
+        }
+
         if (!this.level().isClientSide()) {
             // O primeiro golpe depois do roubo faz o macaco soltar o item.
             if (!stolenItem.isEmpty() && stolenAtTick >= 0
@@ -2680,40 +2690,45 @@ public class MacacoEntity extends Animal implements GeoEntity {
         eatingParticleTicks--;
 
         if (!this.level().isClientSide()) {
+            this.entityData.set(EATING_TICKS_SYNC, eatingParticleTicks);
             return;
         }
 
         crumbTimer++;
 
-        if (crumbTimer % 4 == 0) {
+        // Solta partículas frequentes com a textura exata do alimento,
+        // posicionadas na frente do focinho e com pequenos espalhamentos.
+        if (crumbTimer % 2 == 0) {
+            ItemStack food = this.entityData.get(EATING_ITEM_SYNC);
+            if (food.isEmpty()) return;
+
             ItemParticleOption particle =
-                    new ItemParticleOption(
-                            ParticleTypes.ITEM,
-                            this.entityData.get(EATING_ITEM_SYNC).getItem()
-                    );
+                    new ItemParticleOption(ParticleTypes.ITEM, food.getItem());
 
             double yaw = this.getYRot() * Math.PI / 180.0;
-
             double forwardX = -Math.sin(yaw);
             double forwardZ = Math.cos(yaw);
-
             double rightX = Math.cos(yaw);
             double rightZ = Math.sin(yaw);
 
-            // Partícula centralizada à frente e na altura da boca.
-            double particleX = this.getX() + forwardX * 0.34;
-            double particleZ = this.getZ() + forwardZ * 0.34;
-            double particleY = this.getY() + this.getBbHeight() * 0.82;
+            double mouthX = this.getX() + forwardX * 0.30;
+            double mouthZ = this.getZ() + forwardZ * 0.30;
+            double mouthY = this.getY() + this.getBbHeight() * 0.78;
 
-            this.level().addParticle(
-                    particle,
-                    particleX,
-                    particleY,
-                    particleZ,
-                    forwardX * 0.08 + rightX * 0.04,
-                    0.06,
-                    forwardZ * 0.08 + rightZ * 0.04
-            );
+            for (int n = 0; n < 2; n++) {
+                double side = (this.random.nextDouble() - 0.5) * 0.10;
+                this.level().addParticle(
+                        particle,
+                        mouthX + rightX * side,
+                        mouthY + this.random.nextDouble() * 0.045,
+                        mouthZ + rightZ * side,
+                        forwardX * (0.035 + this.random.nextDouble() * 0.045)
+                                + rightX * side * 0.25,
+                        0.025 + this.random.nextDouble() * 0.045,
+                        forwardZ * (0.035 + this.random.nextDouble() * 0.045)
+                                + rightZ * side * 0.25
+                );
+            }
         }
     }
 
