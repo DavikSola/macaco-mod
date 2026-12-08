@@ -73,6 +73,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private int soundTimer = 200;
     private int treeSearchTimer = 0;
     private int foodSearchTimer = 0;
+    private int foodPathTimer = 0;
     private ItemEntity targetFood = null;
     private ItemStack eatingParticleStack = ItemStack.EMPTY;
     private int leafDirectionTimer = 0;
@@ -136,7 +137,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
     }
 
     private void searchForDroppedFruit() {
-        if (sleepPhase != 0 || this.isWalkingUnderLeaves() || leafClimbPhase != 0) {
+        if (sleepPhase != 0) {
+            targetFood = null;
             return;
         }
 
@@ -144,6 +146,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 && (!targetFood.isAlive() || targetFood.getItem().isEmpty()
                 || !isDroppedFruit(targetFood.getItem()))) {
             targetFood = null;
+            foodPathTimer = 0;
             this.getNavigation().stop();
         }
 
@@ -156,7 +159,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             foodSearchTimer = 10;
             targetFood = this.level().getEntitiesOfClass(
                     ItemEntity.class,
-                    this.getBoundingBox().inflate(12.0),
+                    this.getBoundingBox().inflate(16.0),
                     item -> item.isAlive()
                             && !item.getItem().isEmpty()
                             && isDroppedFruit(item.getItem())
@@ -170,9 +173,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
         }
 
         // Consome a fruta quando chega perto o suficiente.
-        if (this.distanceToSqr(targetFood) <= 3.24
-                || this.getBoundingBox().inflate(0.35)
-                        .intersects(targetFood.getBoundingBox())) {
+        if (this.getBoundingBox().inflate(0.8)
+                        .intersects(targetFood.getBoundingBox())
+                || this.distanceToSqr(targetFood) <= 2.0) {
             ItemStack food = targetFood.getItem();
 
             if (!food.isEmpty()) {
@@ -189,14 +192,19 @@ public class MacacoEntity extends Animal implements GeoEntity {
             }
 
             targetFood = null;
+            foodPathTimer = 0;
             this.getNavigation().stop();
             return;
         }
 
-        // Nao reinicia o caminho a cada tick: isso fazia o macaco
-        // ficar tentando recalcular a rota sem conseguir chegar na fruta.
-        if (!this.getNavigation().isInProgress()) {
+        // Forca a rota para a fruta periodicamente. Isso substitui
+        // qualquer rota antiga que a IA tenha escolhido para uma arvore.
+        if (foodPathTimer > 0) {
+            foodPathTimer--;
+        } else {
+            this.getNavigation().stop();
             this.getNavigation().moveTo(targetFood, 1.2);
+            foodPathTimer = 10;
         }
     }
 
