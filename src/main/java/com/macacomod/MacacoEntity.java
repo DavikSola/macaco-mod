@@ -315,23 +315,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (!night) {
                 sleepFinishedThisNight = false;
             }
-            // Ao anoitecer, o macaco sempre abandona a copa.
-            // Ele só começa a dormir depois de descer e encontrar apoio seguro.
-            if (sleepPhase == 0 && night && isWalkingUnderLeaves()
-                    && !sleepFinishedThisNight && !sleepAfterFalling) {
-                if (sleepStartDelay < 0) {
-                    sleepStartDelay = this.random.nextInt(201);
-                }
-                if (sleepStartDelay > 0) {
-                    sleepStartDelay--;
-                } else {
-                    sleepAfterFalling = true;
-                    sleepStartDelay = -1;
-                    canopyPaused = false;
-                    canopyDecisionTicks = 0;
-                    dropAndRetryTree();
-                }
-            }
+            // À noite não inicia escaladas novas nem força a saída da copa.
+            // Se já estiver sob as folhas, pode continuar andando livremente por elas.
 
             boolean safeToSleep = hasSolidSupportBelow() && onGround()
                     && !isWalkingUnderLeaves()
@@ -1802,7 +1787,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 searchCooldown--;
                 return false;
             }
-            if (level().isClientSide() || stolenItem.isEmpty() || sleepPhase != 0
+            if (level().isClientSide() || isNightTime() || stolenItem.isEmpty() || sleepPhase != 0
                     || autoClimbingTree || isWalkingUnderLeaves()
                     || leafClimbPhase != 0) return false;
 
@@ -1880,7 +1865,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         public boolean canContinueToUse() {
             // Assim que alcança a lateral do tronco, encerra a fuga por navegação.
             // Isso libera a prioridade MOVE para TreeClimbGoal iniciar a subida.
-            return targetLog != null && !stolenItem.isEmpty() && sleepPhase == 0
+            return targetLog != null && !isNightTime() && !stolenItem.isEmpty() && sleepPhase == 0
                     && !autoClimbingTree && getAdjacentLogDirection() == null
                     && stuckTicks < 40
                     && distanceToSqr(targetX, getY(), targetZ) > 0.25;
@@ -1963,7 +1948,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             // A decisão de subir é autônoma: a presença do jogador não é
             // necessária para iniciar a busca nem impede o macaco de escolher
             // uma árvore. Quando alcançar a copa, a IA de fuga volta a atuar.
-            if (level().isClientSide() || sleepPhase != 0
+            if (level().isClientSide() || isNightTime() || sleepPhase != 0
                     || isWalkingUnderLeaves() || leafClimbPhase != 0) return false;
             BlockPos origin = blockPosition();
             BlockPos best = null;
@@ -2024,7 +2009,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         @Override
         public boolean canContinueToUse() {
-            return targetLog != null && sleepPhase == 0 && !isWalkingUnderLeaves()
+            return targetLog != null && !isNightTime() && sleepPhase == 0 && !isWalkingUnderLeaves()
                     && leafClimbPhase == 0
                     && (autoClimbingTree || getNavigation().isInProgress())
                     && distanceToSqr(targetX, getY(), targetZ) < 196.0;
