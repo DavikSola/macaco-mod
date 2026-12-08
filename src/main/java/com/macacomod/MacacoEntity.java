@@ -249,6 +249,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
     @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
+        this.goalSelector.addGoal(1, new FleeFromThreatGoal());
         this.goalSelector.addGoal(1, new TheftGoal());
         this.goalSelector.addGoal(1, new FleeToTreeGoal());
         this.goalSelector.addGoal(2, new TreeClimbGoal());
@@ -1764,6 +1765,96 @@ public class MacacoEntity extends Animal implements GeoEntity {
         @Override
         public void stop() {
             target = null;
+            getNavigation().stop();
+        }
+    }
+
+    // O macaco foge de zumbis/esqueletos e de jogadores que avançam em sua direção.
+    private class FleeFromThreatGoal extends Goal {
+        private net.minecraft.world.entity.LivingEntity threat;
+        private int repathTicks;
+
+        FleeFromThreatGoal() {
+            setFlags(java.util.EnumSet.of(Goal.Flag.MOVE));
+        }
+
+        private boolean isHostileThreat(net.minecraft.world.entity.LivingEntity entity) {
+            return entity instanceof net.minecraft.world.entity.monster.Zombie
+                    || entity instanceof net.minecraft.world.entity.monster.Skeleton;
+        }
+
+        private boolean isPlayerApproaching(net.minecraft.world.entity.LivingEntity entity) {
+            if (!(entity instanceof Player)) return false;
+            Vec3 towardMonkey = new Vec3(
+                    getX() - entity.getX(), 0.0, getZ() - entity.getZ()
+            );
+            if (towardMonkey.lengthSqr() < 0.001) return true;
+            Vec3 movement = entity.getDeltaMovement();
+            Vec3 direction = towardMonkey.normalize();
+            return movement.x * direction.x + movement.z * direction.z > 0.015;
+        }
+
+        private net.minecraft.world.entity.LivingEntity findThreat() {
+            return level().getEntitiesOfClass(
+                    net.minecraft.world.entity.LivingEntity.class,
+                    getBoundingBox().inflate(10.0),
+                    entity -> entity.isAlive()
+                            && (isHostileThreat(entity) || isPlayerApproaching(entity))
+            ).stream().min(java.util.Comparator.comparingDouble(
+                    MacacoEntity.this::distanceToSqr
+            )).orElse(null);
+        }
+
+        @Override
+        public boolean canUse() {
+            if (level().isClientSide() || sleepPhase != 0 || !stolenItem.isEmpty()) {
+                return false;
+            }
+            threat = findThreat();
+            return threat != null;
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return threat != null && threat.isAlive() && sleepPhase == 0
+                    && stolenItem.isEmpty()
+                    && distanceToSqr(threat) < 18.0 * 18.0;
+        }
+
+        @Override
+        public void start() {
+            repathTicks = 0;
+            fleeFromThreat();
+        }
+
+        private void fleeFromThreat() {
+            if (threat == null) return;
+            double dx = getX() - threat.getX();
+            double dz = getZ() - threat.getZ();
+            double length = Math.sqrt(dx * dx + dz * dz);
+            if (length < 0.001) {
+                dx = random.nextBoolean() ? 1.0 : -1.0;
+                dz = random.nextBoolean() ? 1.0 : -1.0;
+                length = Math.sqrt(dx * dx + dz * dz);
+            }
+            double destinationX = getX() + dx / length * 9.0;
+            double destinationZ = getZ() + dz / length * 9.0;
+            getNavigation().moveTo(destinationX, getY(), destinationZ, 1.8);
+        }
+
+        @Override
+        public void tick() {
+            if (threat == null || !threat.isAlive()) return;
+            getLookControl().setLookAt(threat, 30.0F, 30.0F);
+            if (--repathTicks <= 0) {
+                fleeFromThreat();
+                repathTicks = 10;
+            }
+        }
+
+        @Override
+        public void stop() {
+            threat = null;
             getNavigation().stop();
         }
     }
