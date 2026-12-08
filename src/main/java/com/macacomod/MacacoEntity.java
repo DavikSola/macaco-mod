@@ -295,9 +295,8 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (!night) {
                 sleepFinishedThisNight = false;
             }
-            // Na copa, procura primeiro confirmar que o ponto atual tem folha
-            // diretamente acima e espaço livre para o corpo. Se for seguro,
-            // permanece pendurado e dorme ali; só cai se não houver apoio válido.
+            // Ao anoitecer, o macaco sempre abandona a copa.
+            // Ele só começa a dormir depois de descer e encontrar apoio seguro.
             if (sleepPhase == 0 && night && isWalkingUnderLeaves()
                     && !sleepFinishedThisNight && !sleepAfterFalling) {
                 if (sleepStartDelay < 0) {
@@ -305,27 +304,17 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 }
                 if (sleepStartDelay > 0) {
                     sleepStartDelay--;
-                } else if (hasSafeCanopySleepSpot()) {
-                    setSleepPhase(1);
-                    sleepAnimationTicks = 0;
-                    sleepStartDelay = -1;
-                    canopyPaused = true;
-                    canopyDecisionTicks = 0;
-                    setLeafMoving(false);
-                    getNavigation().stop();
                 } else {
                     sleepAfterFalling = true;
                     sleepStartDelay = -1;
+                    canopyPaused = false;
+                    canopyDecisionTicks = 0;
                     dropAndRetryTree();
                 }
             }
 
-            // Pode dormir tanto num ponto seguro da copa quanto no chão.
-            boolean safeCanopySleep = isWalkingUnderLeaves()
-                    && hasSafeCanopySleepSpot();
-            boolean safeToSleep = (safeCanopySleep
-                    || (hasSolidSupportBelow() && onGround()
-                            && !isWalkingUnderLeaves()))
+            boolean safeToSleep = hasSolidSupportBelow() && onGround()
+                    && !isWalkingUnderLeaves()
                     && leafClimbPhase == 0 && !autoClimbingTree
                     && !onClimbable();
 
@@ -2394,7 +2383,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 }
             }
             if (leafClimbPhase == 0) {
-                boolean hasLeafSupport = getLeafSupportAbove() != null;
+                // Durante a descida para dormir, ignora folhas acima da cabeça.
+                // Isso impede que o detector religue a pose invertida e a gravidade zero.
+                boolean hasLeafSupport = !sleepAfterFalling
+                        && getLeafSupportAbove() != null;
                 if (hasLeafSupport) {
                     leafSupportGraceTicks = 6;
                 } else if (leafSupportGraceTicks > 0) {
@@ -2403,11 +2395,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
                 // Mantém a pose invertida por alguns ticks durante pequenas falhas
                 // de detecção, evitando tremedeira ao passar entre folhas.
-                boolean underLeaves = hasLeafSupport
+                boolean underLeaves = !sleepAfterFalling && (hasLeafSupport
                         || (isWalkingUnderLeaves()
                                 && (sleepPhase != 0
                                         || leafSupportGraceTicks > 0
-                                        || leafNoRouteTicks > 0));
+                                        || leafNoRouteTicks > 0)));
 
                 if (underLeaves) {
                     autoClimbingTree = false;
