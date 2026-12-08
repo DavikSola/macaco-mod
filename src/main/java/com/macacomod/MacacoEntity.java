@@ -1584,7 +1584,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         private double lastPlayerY;
         private double lastPlayerZ;
         private int stationaryTicks;
-        private static final int STATIONARY_TIME_TICKS = 60;
+        private static final int STATIONARY_TIME_TICKS = 40;
 
         TheftGoal() {
             setFlags(java.util.EnumSet.of(Goal.Flag.MOVE));
@@ -1600,9 +1600,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
             }
 
             Player nearestPlayer = null;
-            double nearest = 12.0 * 12.0;
+            double nearest = 16.0 * 16.0;
             for (Player player : level().getEntitiesOfClass(
-                    Player.class, getBoundingBox().inflate(12.0))) {
+                    Player.class, getBoundingBox().inflate(16.0))) {
                 if (!player.isAlive() || player.getAbilities().instabuild
                         || player.isSpectator()
                         || !level().getBiome(player.blockPosition()).is(BiomeTags.IS_JUNGLE)) {
@@ -1665,7 +1665,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             return target != null && target.isAlive() && stolenItem.isEmpty()
                     && sleepPhase == 0 && !autoClimbingTree
                     && leafClimbPhase == 0
-                    && distanceToSqr(target) < 20.0 * 20.0
+                    && distanceToSqr(target) < 24.0 * 24.0
                     && level().getBiome(target.blockPosition()).is(BiomeTags.IS_JUNGLE);
         }
 
@@ -1685,7 +1685,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 setDeltaMovement(0.0, -0.22, 0.0);
             }
 
-            getNavigation().moveTo(target, 1.65);
+            getNavigation().moveTo(target, 1.8);
         }
 
         @Override
@@ -1693,7 +1693,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (target == null || !target.isAlive()) return;
 
             getLookControl().setLookAt(target, 30.0F, 30.0F);
-            getNavigation().moveTo(target, 1.65);
+            getNavigation().moveTo(target, 1.8);
 
             if (distanceToSqr(target) <= 2.25) {
                 ItemStack inventoryStack = null;
