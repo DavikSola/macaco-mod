@@ -1925,8 +1925,11 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
         @Override
         public boolean canContinueToUse() {
+            // Assim que alcança a lateral do tronco, encerra a fuga por navegação.
+            // Isso libera a prioridade MOVE para TreeClimbGoal iniciar a subida.
             return !stolenItem.isEmpty() && sleepPhase == 0
                     && !autoClimbingTree
+                    && getAdjacentLogDirection() == null
                     && distanceToSqr(targetX, getY(), targetZ) > 0.25;
         }
 
