@@ -41,7 +41,7 @@ public class MacacoStolenItemLayer
         itemModelResolver.updateForTopItem(
                 itemState,
                 stolen,
-                ItemDisplayContext.FIXED,
+                ItemDisplayContext.THIRD_PERSON_RIGHT_HAND,
                 animatable.level(),
                 animatable,
                 0
