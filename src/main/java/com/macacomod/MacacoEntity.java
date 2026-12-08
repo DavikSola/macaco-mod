@@ -295,8 +295,9 @@ public class MacacoEntity extends Animal implements GeoEntity {
             if (!night) {
                 sleepFinishedThisNight = false;
             }
-            // Se decidir dormir enquanto estiver pendurado, solta as folhas
-            // e espera chegar ao chão. Nunca executa a animação de sono na copa.
+            // Na copa, procura primeiro confirmar que o ponto atual tem folha
+            // diretamente acima e espaço livre para o corpo. Se for seguro,
+            // permanece pendurado e dorme ali; só cai se não houver apoio válido.
             if (sleepPhase == 0 && night && isWalkingUnderLeaves()
                     && !sleepFinishedThisNight && !sleepAfterFalling) {
                 if (sleepStartDelay < 0) {
@@ -304,6 +305,14 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 }
                 if (sleepStartDelay > 0) {
                     sleepStartDelay--;
+                } else if (hasSafeCanopySleepSpot()) {
+                    setSleepPhase(1);
+                    sleepAnimationTicks = 0;
+                    sleepStartDelay = -1;
+                    canopyPaused = true;
+                    canopyDecisionTicks = 0;
+                    setLeafMoving(false);
+                    getNavigation().stop();
                 } else {
                     sleepAfterFalling = true;
                     sleepStartDelay = -1;
@@ -311,10 +320,14 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 }
             }
 
-            // Depois da queda, só começa a dormir quando estiver apoiado no chão.
-            boolean safeToSleep = hasSolidSupportBelow() && onGround()
+            // Pode dormir tanto num ponto seguro da copa quanto no chão.
+            boolean safeCanopySleep = isWalkingUnderLeaves()
+                    && hasSafeCanopySleepSpot();
+            boolean safeToSleep = (safeCanopySleep
+                    || (hasSolidSupportBelow() && onGround()
+                            && !isWalkingUnderLeaves()))
                     && leafClimbPhase == 0 && !autoClimbingTree
-                    && !isWalkingUnderLeaves() && !onClimbable();
+                    && !onClimbable();
 
             if (sleepPhase == 0 && night && safeToSleep && !sleepFinishedThisNight) {
                 if (sleepAfterFalling) {
@@ -597,16 +610,24 @@ public class MacacoEntity extends Animal implements GeoEntity {
     }
 
     private BlockPos getLeafSupportAbove() {
-        boolean attachedToTree = isWalkingUnderLeaves()
+        boolean attachedToTree = sleepPhase != 0
+                || isWalkingUnderLeaves()
                 || leafClimbPhase != 0
                 || autoClimbingTree
                 || (this.horizontalCollision && getAdjacentLogDirection() != null);
-        if (sleepPhase != 0 || (this.onGround() && !attachedToTree)) {
+        if (this.onGround() && !attachedToTree) {
             return null;
         }
 
         BlockPos support = findLeafDirectlyAbove(getX(), getZ());
         return support != null && isHighEnoughCanopyLeaf(support) ? support : null;
+    }
+
+    private boolean hasSafeCanopySleepSpot() {
+        BlockPos support = getLeafSupportAbove();
+        return support != null
+                && hasCanopySupportAt(getX(), getZ())
+                && hasHeadClearance(0, 0, 0);
     }
 
     // Madeira dentro da copa é tratada como parte do caminho, desde que
