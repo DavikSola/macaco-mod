@@ -49,7 +49,7 @@ public class MacacoStolenItemLayer
 
         return List.of(RenderData.item(
                 BACK_BONE,
-                ItemDisplayContext.FIXED,
+                ItemDisplayContext.THIRD_PERSON_RIGHT_HAND,
                 itemState
         ));
     }
@@ -67,8 +67,8 @@ public class MacacoStolenItemLayer
         poseStack.pushPose();
 
         // Mantém o item preso ao osso localizado nas costas do modelo.
-        poseStack.translate(0.0F, 0.0F, 0.0F);
-        poseStack.scale(0.25F, 0.25F, 0.25F);
+        poseStack.translate(0.0F, 0.0F, 0.12F);
+        poseStack.scale(0.50F, 0.50F, 0.50F);
 
         super.submitItemStackRender(
                 poseStack,
