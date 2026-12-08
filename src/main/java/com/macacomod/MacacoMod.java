@@ -21,9 +21,9 @@ public class MacacoMod implements ModInitializer {
                 BiomeSelectors.tag(BiomeTags.IS_JUNGLE),
                 MobCategory.CREATURE,
                 MacacoEntities.MACACO,
-                40,
-                3,
-                5
+                100,
+                4,
+                6
         );
 
         LOGGER.info("Macaco Mod carregado!");
