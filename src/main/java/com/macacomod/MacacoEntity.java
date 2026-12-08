@@ -392,6 +392,15 @@ public class MacacoEntity extends Animal implements GeoEntity {
             getNavigation().stop();
             setLeafMoving(false);
         }
+
+        // Durante a descida, move o macaco fisicamente para baixo em cada tick.
+        // Isso não depende da IA nem da gravidade normal, que pode ser anulada
+        // pela pose invertida ou pela transição de escalada.
+        if (sleepAfterFalling && sleepPhase == 0) {
+            setNoGravity(true);
+            move(MoverType.SELF, new Vec3(0.0, -0.18, 0.0));
+            setDeltaMovement(Vec3.ZERO);
+        }
     }
 
     private void updateMonkeySound() {
