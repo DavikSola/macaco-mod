@@ -83,9 +83,6 @@ public class MacacoEntity extends Animal implements GeoEntity {
     private static final RawAnimation SLEEP_END =
             RawAnimation.begin().thenPlay("animation.macaco.sleep_end");
 
-    private static final RawAnimation EATING =
-            RawAnimation.begin().thenPlay("animation.macaco.eating");
-
     private final AnimatableInstanceCache cache =
             GeckoLibUtil.createInstanceCache(this);
 
@@ -188,8 +185,6 @@ public class MacacoEntity extends Animal implements GeoEntity {
         int next;
         if (sleepPhase != 0) {
             next = sleepPhase + 2;
-        } else if (eatingParticleTicks > 0) {
-            next = 8;
         } else if (leafClimbPhase == 1
                 || (isClimbingLeafWall() && !this.onClimbable())) {
             next = 6;
@@ -2764,10 +2759,6 @@ public class MacacoEntity extends Animal implements GeoEntity {
                     }
                     if (currentSleepPhase == 3) {
                         return state.setAndContinue(SLEEP_END);
-                    }
-
-                    if (eatingParticleTicks > 0) {
-                        return state.setAndContinue(EATING);
                     }
 
                     // run_pe é exclusivo da subida lateral pela parede de folhas.
