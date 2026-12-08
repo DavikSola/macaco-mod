@@ -413,13 +413,10 @@ public class MacacoEntity extends Animal implements GeoEntity {
             setLeafMoving(false);
         }
 
-        // Durante a descida, move o macaco fisicamente para baixo em cada tick.
-        // Isso não depende da IA nem da gravidade normal, que pode ser anulada
-        // pela pose invertida ou pela transição de escalada.
+        // Durante a queda para dormir, mantém a gravidade normal do Minecraft.
+        // A IA fica pausada, mas o macaco cai com aceleração natural.
         if (sleepAfterFalling && sleepPhase == 0) {
-            setNoGravity(true);
-            move(MoverType.SELF, new Vec3(0.0, -0.18, 0.0));
-            setDeltaMovement(Vec3.ZERO);
+            setNoGravity(false);
         }
     }
 
@@ -1014,7 +1011,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         activeTreeTopY = Integer.MIN_VALUE;
         preferredCanopyDirection = Vec3.ZERO;
         setNoGravity(false);
-        setDeltaMovement(0.0, -0.12, 0.0);
+        setDeltaMovement(0.0, -0.35, 0.0);
     }
 
     private void turnSmoothly(float targetYaw, float maxStep) {
