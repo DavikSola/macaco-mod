@@ -1637,7 +1637,6 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 completedTheft = false;
                 return false;
             }
-            if (completedTheft) return false;
 
             if (watchedPlayer != nearestPlayer) {
                 completedTheft = false;
@@ -1666,6 +1665,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
             lastPlayerY = nearestPlayer.getY();
             lastPlayerZ = nearestPlayer.getZ();
 
+            if (completedTheft) return false;
             if (stationaryTicks < STATIONARY_TIME_TICKS) {
                 return false;
             }
