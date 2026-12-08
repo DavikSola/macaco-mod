@@ -4,6 +4,7 @@ import com.geckolib.renderer.base.GeoRenderer;
 import com.geckolib.renderer.layer.builtin.BlockAndItemGeoLayer;
 import com.geckolib.cache.model.GeoBone;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
@@ -67,8 +68,9 @@ public class MacacoStolenItemLayer
         poseStack.pushPose();
 
         // Mantém o item preso ao osso localizado nas costas do modelo.
-        poseStack.translate(0.0F, 0.0F, 0.12F);
-        poseStack.scale(0.50F, 0.50F, 0.50F);
+        poseStack.translate(0.0F, 0.08F, -0.22F);
+        poseStack.mulPose(Axis.XP.rotationDegrees(90.0F));
+        poseStack.scale(0.40F, 0.40F, 0.40F);
 
         super.submitItemStackRender(
                 poseStack,
