@@ -1602,6 +1602,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
         private double lastPlayerZ;
         private int stationaryTicks;
         private int repathTicks;
+        private boolean completedTheft;
         private static final int STATIONARY_TIME_TICKS = 100;
 
         TheftGoal() {
@@ -1633,10 +1634,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
 
             if (nearestPlayer == null) {
                 resetStationaryDetection();
+                completedTheft = false;
                 return false;
             }
+            if (completedTheft) return false;
 
             if (watchedPlayer != nearestPlayer) {
+                completedTheft = false;
                 watchedPlayer = nearestPlayer;
                 lastPlayerX = nearestPlayer.getX();
                 lastPlayerY = nearestPlayer.getY();
@@ -1655,6 +1659,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 stationaryTicks++;
             } else {
                 stationaryTicks = 0;
+                completedTheft = false;
             }
 
             lastPlayerX = nearestPlayer.getX();
@@ -1678,12 +1683,13 @@ public class MacacoEntity extends Animal implements GeoEntity {
         @Override
         public boolean canContinueToUse() {
             return target != null && target.isAlive() && stolenItem.isEmpty()
-                    && sleepPhase == 0
+                    && !completedTheft && sleepPhase == 0
                     && distanceToSqr(target) < 32.0 * 32.0;
         }
 
         @Override
         public void start() {
+            completedTheft = false;
             if (target == null) return;
 
             // Interrompe a atividade na árvore para priorizar a aproximação do jogador.
@@ -1715,18 +1721,41 @@ public class MacacoEntity extends Animal implements GeoEntity {
             }
 
             if (distanceToSqr(target) <= 6.25) {
-                // Rouba somente um item dos nove espaços da hotbar.
+                // Procura primeiro sementes de cacau na hotbar (slots 0 a 8).
+                // Se não houver, rouba o primeiro item disponível normalmente.
+                int selectedSlot = -1;
                 for (int slot = 0; slot < 9; slot++) {
                     ItemStack candidate = target.getInventory().getItem(slot);
-                    if (candidate.isEmpty()) continue;
+                    if (!candidate.isEmpty() && candidate.is(Items.COCOA_BEANS)) {
+                        selectedSlot = slot;
+                        break;
+                    }
+                }
+                if (selectedSlot < 0) {
+                    for (int slot = 0; slot < 9; slot++) {
+                        if (!target.getInventory().getItem(slot).isEmpty()) {
+                            selectedSlot = slot;
+                            break;
+                        }
+                    }
+                }
 
-                    stolenItem = candidate.copy();
-                    stolenItem.setCount(1);
-                    MacacoEntity.this.entityData.set(STOLEN_ITEM_SYNC, stolenItem.copy());
+                if (selectedSlot >= 0) {
+                    ItemStack candidate = target.getInventory().getItem(selectedSlot);
                     candidate.shrink(1);
-                    stolenAtTick = tickCount;
+                    completedTheft = true;
                     getNavigation().stop();
-                    break;
+
+                    if (candidate.is(Items.COCOA_BEANS)) {
+                        // O macaco come a semente roubada e não foge com ela.
+                        eatingParticleTicks = 90;
+                        crumbTimer = 0;
+                    } else {
+                        stolenItem = candidate.copy();
+                        stolenItem.setCount(1);
+                        MacacoEntity.this.entityData.set(STOLEN_ITEM_SYNC, stolenItem.copy());
+                        stolenAtTick = tickCount;
+                    }
                 }
             }
         }
