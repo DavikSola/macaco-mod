@@ -6,16 +6,7 @@ repositories { maven { name="Modrinth"; url="https://api.modrinth.com/maven" } }
 dependencies { minecraft "com.mojang:minecraft:${project.minecraft_version}"; implementation "net.fabricmc:fabric-loader:${project.loader_version}"; implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"; implementation "maven.modrinth:8BmcQJ2H:kSxHvs99" }
 tasks.withType(JavaCompile).configureEach { options.release=Integer.parseInt(project.java_version) }
 java { withSourcesJar(); sourceCompatibility=JavaVersion.toVersion(project.java_version); targetCompatibility=JavaVersion.toVersion(project.java_version) }
-processResources {
- inputs.property "version",project.version
- exclude("bear-assets.zip")
- filesMatching("fabric.mod.json"){expand "version":project.version}
- from(zipTree("src/main/resources/bear-assets.zip")) {
-  include("Bear idle - Converted.geo.json","Bear run - Converted.geo.json","Bear sleep - Converted.geo.json","texturebear.png","texturebearsleep.png")
-  eachFile { d -> switch(d.name){case "Bear idle - Converted.geo.json":d.path="assets/modaventure/geckolib/models/entity/bear_idle.geo.json";break;case "Bear run - Converted.geo.json":d.path="assets/modaventure/geckolib/models/entity/bear_run.geo.json";break;case "Bear sleep - Converted.geo.json":d.path="assets/modaventure/geckolib/models/entity/bear_sleep.geo.json";break;case "texturebear.png":d.path="assets/modaventure/textures/entity/texturebear.png";break;case "texturebearsleep.png":d.path="assets/modaventure/textures/entity/texturebearsleep.png";break;} }
-  includeEmptyDirs=false
- }
-}
+processResources { inputs.property "version",project.version; filesMatching("fabric.mod.json"){expand "version":project.version} }
 tasks.register('geometryTest',JavaExec){dependsOn testClasses;classpath=sourceSets.test.runtimeClasspath;mainClass='com.macacomod.collision.GeometryCheck'}
 tasks.named('test',Test){failOnNoDiscoveredTests=false}
 tasks.named('check'){dependsOn tasks.named('geometryTest')}
