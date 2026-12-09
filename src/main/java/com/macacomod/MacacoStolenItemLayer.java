@@ -38,11 +38,17 @@ public class MacacoStolenItemLayer
             return List.of();
         }
 
+        // Ferramentas mantêm a orientação atual. Itens como minérios,
+        // armaduras, flechas e totens usam o contexto GROUND para ficarem deitados.
+        ItemDisplayContext displayContext = isToolItem(stolen)
+                ? ItemDisplayContext.THIRD_PERSON_RIGHT_HAND
+                : ItemDisplayContext.GROUND;
+
         ItemStackRenderState itemState = new ItemStackRenderState();
         itemModelResolver.updateForTopItem(
                 itemState,
                 stolen,
-                ItemDisplayContext.THIRD_PERSON_RIGHT_HAND,
+                displayContext,
                 animatable.level(),
                 animatable,
                 0
@@ -50,9 +56,28 @@ public class MacacoStolenItemLayer
 
         return List.of(RenderData.item(
                 BACK_BONE,
-                ItemDisplayContext.THIRD_PERSON_RIGHT_HAND,
+                displayContext,
                 itemState
         ));
+    }
+
+    // Reconhece ferramentas pelo identificador do item, incluindo ferramentas
+    // de mods que seguem os nomes comuns do Minecraft.
+    private boolean isToolItem(ItemStack stack) {
+        String itemId = net.minecraft.core.registries.BuiltInRegistries.ITEM
+                .getKey(stack.getItem()).getPath();
+
+        return itemId.contains("pickaxe")
+                || itemId.contains("axe")
+                || itemId.contains("shovel")
+                || itemId.contains("hoe")
+                || itemId.contains("sword")
+                || itemId.contains("bow")
+                || itemId.contains("crossbow")
+                || itemId.contains("trident")
+                || itemId.contains("fishing_rod")
+                || itemId.contains("shears")
+                || itemId.contains("flint_and_steel");
     }
 
     @Override
@@ -69,7 +94,11 @@ public class MacacoStolenItemLayer
 
         // Mantém o item preso ao osso localizado nas costas do modelo.
         poseStack.translate(0.0F, 0.13F, 0.06F);
-        poseStack.rotateDegrees(Axis.ZP, 90.0F);
+        // Só ferramentas recebem a rotação antiga; os demais itens já usam
+        // a transformação deitados do contexto GROUND.
+        if (displayContext == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND) {
+            poseStack.rotateDegrees(Axis.ZP, 90.0F);
+        }
         poseStack.scale(0.55F, 0.55F, 0.55F);
 
         super.submitItemStackRender(
