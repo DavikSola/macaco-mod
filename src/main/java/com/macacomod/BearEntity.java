@@ -102,7 +102,8 @@ public class BearEntity extends Animal implements GeoEntity {
             }
 
             // Só começa a dormir à noite, quando não está perseguindo um alvo.
-            if (sleepPhase == 0 && night && getTarget() == null && !sleptThisNight) {
+            if (sleepPhase == 0 && night && onGround() && !isInWater()
+                    && getTarget() == null && !sleptThisNight) {
                 if (sleepStartDelay < 0) {
                     sleepStartDelay = random.nextInt(101);
                 }
