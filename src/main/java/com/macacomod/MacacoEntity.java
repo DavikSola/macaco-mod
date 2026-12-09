@@ -439,7 +439,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 this.getZ(),
                 SoundEvent.createVariableRangeEvent(
                         Identifier.fromNamespaceAndPath(
-                                "macaco-mod",
+                                MacacoMod.MOD_ID,
                                 "macaco_grunt"
                         )
                 ),

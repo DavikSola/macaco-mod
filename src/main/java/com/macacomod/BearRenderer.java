@@ -1,0 +1,1 @@
+package com.macacomod;import com.geckolib.renderer.GeoEntityRenderer;import net.minecraft.client.renderer.entity.EntityRendererProvider;import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;public class BearRenderer extends GeoEntityRenderer<BearEntity,LivingEntityRenderState>{public BearRenderer(EntityRendererProvider.Context c){super(c,new BearGeoModel());}}

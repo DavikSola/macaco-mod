@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "id": "macaco-mod",
+  "id": "modaventure",
   "version": "${version}",
-  "name": "Macaco Mod",
-  "description": "Adiciona macacos com personalidades, alimentação, domesticação e comportamento em grupo.",
+  "name": "ModAventure",
+  "description": "Adiciona animais, criaturas, comportamentos e novas aventuras ao Minecraft.",
   "authors": [
     "DavikSola"
   ],
