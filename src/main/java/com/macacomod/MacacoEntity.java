@@ -633,11 +633,39 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return nearbyLeaves >= 2;
     }
 
-    // Uma folha só conta como copa se houver continuidade ao redor dela.
-    // Isso distingue a parte inferior de uma copa de uma folha solitária.
+    // Exige um tronco de verdade perto da folha. Um monte de folhas no chão
+    // pode ser grande e contínuo, mas não vira copa sem estar junto de madeira
+    // vertical de árvore.
+    private boolean hasNearbyTreeTrunk(BlockPos leaf) {
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dz = -8; dz <= 8; dz++) {
+                if (dx * dx + dz * dz > 64) continue;
+
+                for (int dy = 0; dy <= 12; dy++) {
+                    BlockPos log = leaf.offset(dx, -dy, dz);
+                    if (!level().getBlockState(log).is(BlockTags.LOGS)) continue;
+
+                    int connectedLogs = 1;
+                    for (int down = 1; down <= 3; down++) {
+                        if (level().getBlockState(log.below(down))
+                                .is(BlockTags.LOGS)) {
+                            connectedLogs++;
+                        } else {
+                            break;
+                        }
+                    }
+                    if (connectedLogs >= 2) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // Uma folha só conta como copa se estiver agrupada, elevada e próxima
+    // de um tronco vertical. Folhas soltas ou montinhos no chão são ignorados.
     private boolean isPartOfCanopy(BlockPos leaf) {
-        // Não considera copa escalável quando a folha está praticamente no chão.
         if (!isHighEnoughCanopyLeaf(leaf)) return false;
+        if (!hasNearbyTreeTrunk(leaf)) return false;
 
         int neighboringLeaves = 0;
         for (int dx = -1; dx <= 1; dx++) {
