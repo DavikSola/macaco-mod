@@ -633,39 +633,20 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return nearbyLeaves >= 2;
     }
 
-    // Exige um tronco de verdade perto da folha. Um monte de folhas no chão
-    // pode ser grande e contínuo, mas não vira copa sem estar junto de madeira
-    // vertical de árvore.
-    private boolean hasNearbyTreeTrunk(BlockPos leaf) {
-        for (int dx = -8; dx <= 8; dx++) {
-            for (int dz = -8; dz <= 8; dz++) {
-                if (dx * dx + dz * dz > 64) continue;
-
-                for (int dy = 0; dy <= 12; dy++) {
-                    BlockPos log = leaf.offset(dx, -dy, dz);
-                    if (!level().getBlockState(log).is(BlockTags.LOGS)) continue;
-
-                    int connectedLogs = 1;
-                    for (int down = 1; down <= 3; down++) {
-                        if (level().getBlockState(log.below(down))
-                                .is(BlockTags.LOGS)) {
-                            connectedLogs++;
-                        } else {
-                            break;
-                        }
-                    }
-                    if (connectedLogs >= 2) return true;
-                }
-            }
-        }
-        return false;
+    // Folhas naturais de árvores mantêm distância menor que 7 do tronco.
+    // Montinhos de folhas soltas ficam desconectados e não são tratados como copa.
+    private boolean isTreeConnectedLeaf(BlockPos leaf) {
+        var state = level().getBlockState(leaf);
+        return state.is(BlockTags.LEAVES)
+                && state.hasProperty(net.minecraft.world.level.block.LeavesBlock.DISTANCE)
+                && state.getValue(net.minecraft.world.level.block.LeavesBlock.DISTANCE) < 7;
     }
 
-    // Uma folha só conta como copa se estiver agrupada, elevada e próxima
-    // de um tronco vertical. Folhas soltas ou montinhos no chão são ignorados.
+    // Uma folha só conta como copa se estiver agrupada, elevada e conectada
+    // à madeira de uma árvore.
     private boolean isPartOfCanopy(BlockPos leaf) {
         if (!isHighEnoughCanopyLeaf(leaf)) return false;
-        if (!hasNearbyTreeTrunk(leaf)) return false;
+        if (!isTreeConnectedLeaf(leaf)) return false;
 
         int neighboringLeaves = 0;
         for (int dx = -1; dx <= 1; dx++) {
@@ -673,8 +654,7 @@ public class MacacoEntity extends Animal implements GeoEntity {
                 if (dx == 0 && dz == 0) continue;
                 boolean found = false;
                 for (int dy = -1; dy <= 1 && !found; dy++) {
-                    if (level().getBlockState(leaf.offset(dx, dy, dz))
-                            .is(BlockTags.LEAVES)) {
+                    if (isTreeConnectedLeaf(leaf.offset(dx, dy, dz))) {
                         found = true;
                     }
                 }
@@ -684,8 +664,6 @@ public class MacacoEntity extends Animal implements GeoEntity {
         return neighboringLeaves >= 2;
     }
 
-    // Passo calculado a partir do atributo de movimento do macaco.
-    // O mesmo valor é usado na copa, no chão e nas aproximações.
     private double getMovementStep() {
         return Math.max(0.035, getAttributeValue(Attributes.MOVEMENT_SPEED) * 0.20);
     }
